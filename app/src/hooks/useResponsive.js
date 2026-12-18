@@ -43,7 +43,6 @@ export default function useResponsive() {
       handCard: availW >= 375 && !compact ? 'lg' : 'md',
       desktopHandCard,
       tableCard: tier === 'tall' ? 'md' : 'sm',
-      seatAvatar: tier === 'tall' ? 54 : tier === 'regular' ? 46 : 40,
       gap: compact ? 4 : tier === 'regular' ? 6 : 10,
     };
   }, [width, height, insets]);

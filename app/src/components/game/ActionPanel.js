@@ -45,7 +45,7 @@ function RankPicker({ ranks, onPick, disabled, compact, substitute = false, sele
  * 👁️ Lie Deye strip shown to the ASKER while they decide.
  * Shows the wallet (balance) and how many of the 3 per-game uses remain.
  */
-function LieDeyeBar({ game, busy, onUse, onOpen }) {
+function LieDeyeBar({ game, busy, onUse, onOpen, compact }) {
   const { t, textStyle } = useI18n();
   const wallet = game.lieDeyeWallet || { balance: 0, usedThisGame: 0, maxPerGame: 3, usesLeft: 0 };
   const alreadyUsed = !!game.lieDeye; // spent on THIS offer -> stats are available
@@ -57,7 +57,7 @@ function LieDeyeBar({ game, busy, onUse, onOpen }) {
     : t('ld.usesLeft', { count: wallet.usesLeft });
 
   return (
-    <View style={styles.ldRow}>
+    <View style={[styles.ldRow, compact && styles.ldRowCompact]}>
       <View style={styles.ldTokens} accessibilityLabel={t('ld.a11yTokens', { count: wallet.balance })}>
         {Array.from({ length: wallet.maxPerGame }, (_, i) => {
           const spent = i < wallet.usedThisGame;
@@ -136,6 +136,7 @@ export default function ActionPanel({
   onToggleSubstitute,
   onPickSubstitute,
   compact = false,
+  wide = false,
 }) {
   const { t, textStyle } = useI18n();
   const isActive = myId === game.activeId;
@@ -152,7 +153,7 @@ export default function ActionPanel({
     content = (
       <>
         <Text style={[styles.title, compact && styles.titleCompact, textStyle]}>{t('action.askFor', { name: holderName })}</Text>
-        <RankPicker ranks={game.ranks} onPick={onRequest} disabled={busy} compact={compact} />
+        <RankPicker ranks={game.ranks} onPick={onRequest} disabled={busy} compact={compact || wide} />
       </>
     );
   } else if (game.phase === PHASES.OFFER && isHolder) {
@@ -166,16 +167,18 @@ export default function ActionPanel({
       : t('action.selectCard');
     content = (
       <>
-        <Text style={[styles.title, compact && styles.titleCompact, textStyle]}>
-          {rich(t('action.wants'), { name: activeName, rank: <Text {...noTranslateProps} style={styles.hl}>{game.requestedRank}</Text> })}
-        </Text>
-        {armed && substituteRank ? (
-          <OfferDeclaration declaration={{ requestedRank: game.requestedRank, substituteRank }} style={[styles.sub, styles.claimSub]} />
-        ) : (
-          <Text style={[styles.sub, final && styles.warn, armed && styles.claimSub, textStyle]}>
-            {armed ? t('declaration.pick') : final ? t('action.finalOffer') : t('action.offerHint', { n: nextNumber })}
+        <View style={[styles.prompt, wide && styles.widePrompt]}>
+          <Text style={[styles.title, compact && styles.titleCompact, textStyle]}>
+            {rich(t('action.wants'), { name: activeName, rank: <Text {...noTranslateProps} style={styles.hl}>{game.requestedRank}</Text> })}
           </Text>
-        )}
+          {armed && substituteRank ? (
+            <OfferDeclaration declaration={{ requestedRank: game.requestedRank, substituteRank }} style={[styles.sub, styles.claimSub]} />
+          ) : (
+            <Text style={[styles.sub, final && styles.warn, armed && styles.claimSub, textStyle]}>
+              {armed ? t('declaration.pick') : final ? t('action.finalOffer') : t('action.offerHint', { n: nextNumber })}
+            </Text>
+          )}
+        </View>
         {armed && (
           <RankPicker
             ranks={[...game.ranks.filter((rank) => rank !== game.requestedRank), 'JOKER']}
@@ -186,7 +189,7 @@ export default function ActionPanel({
             compact
           />
         )}
-        <View style={styles.offerRow}>
+        <View style={[styles.offerRow, wide && styles.wideOfferRow]}>
           {!final && <SubstituteToggle armed={armed} onToggle={onToggleSubstitute} disabled={busy} />}
           <CartoonButton
             title={title}
@@ -204,19 +207,25 @@ export default function ActionPanel({
   } else if (game.phase === PHASES.DECISION && isActive) {
     content = (
       <>
-        {!(compact && offerNumber === 2) && (
-          <Text style={[styles.title, compact && styles.titleCompact, textStyle]}>
-            {t('action.offerFrom', { n: offerNumber, name: holderName })}
-            {pendingOffer?.lieDeyeUsed ? ' 👁️' : ''}
-          </Text>
-        )}
-        {(offerNumber === 2 || !compact) && (
-          <Text style={[styles.sub, offerNumber === 2 && styles.warn, textStyle]}>
-            {t(offerNumber === 2 ? 'action.rejectWarn' : 'action.bluffQ')}
-          </Text>
-        )}
-        <LieDeyeBar game={game} busy={busy} onUse={onLieDeye} onOpen={onOpenLieDeye} />
-        <OfferDecisionButtons offerCount={offerNumber} onDecide={onDecide} busy={busy || !pendingOffer} compact={compact} />
+        <View style={[styles.prompt, wide && styles.widePrompt]}>
+          {!(compact && offerNumber === 2) && (
+            <Text style={[styles.title, compact && styles.titleCompact, textStyle]}>
+              {t('action.offerFrom', { n: offerNumber, name: holderName })}
+              {pendingOffer?.lieDeyeUsed ? ' 👁️' : ''}
+            </Text>
+          )}
+          {(offerNumber === 2 || !compact) && (
+            <Text style={[styles.sub, offerNumber === 2 && styles.warn, textStyle]}>
+              {t(offerNumber === 2 ? 'action.rejectWarn' : 'action.bluffQ')}
+            </Text>
+          )}
+        </View>
+        <View style={[styles.decisionControls, wide && styles.wideDecisionControls]}>
+          <LieDeyeBar game={game} busy={busy} onUse={onLieDeye} onOpen={onOpenLieDeye} compact={compact} />
+          <View style={wide && styles.flex}>
+            <OfferDecisionButtons offerCount={offerNumber} onDecide={onDecide} busy={busy || !pendingOffer} compact={compact || wide} />
+          </View>
+        </View>
       </>
     );
   } else if (isActive || isHolder) {
@@ -248,6 +257,7 @@ export default function ActionPanel({
         styles.panel,
         compact && styles.panelCompact,
         compact && game.phase === PHASES.DECISION && isActive && offerNumber === 2 && styles.panelChoice,
+        wide && styles.panelWide,
       ]}
     >
       {content}
@@ -271,6 +281,11 @@ const styles = StyleSheet.create({
   },
   panelCompact: { paddingVertical: 7, gap: 6, minHeight: 52, borderRadius: 18 },
   panelChoice: { paddingVertical: 4, gap: 4 },
+  panelWide: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingVertical: 4, minHeight: 56 },
+  prompt: { alignItems: 'center', gap: 2 },
+  widePrompt: { maxWidth: 240 },
+  decisionControls: { alignSelf: 'stretch', gap: 6 },
+  wideDecisionControls: { flexDirection: 'row', alignItems: 'center', flexGrow: 1, flexBasis: 470, maxWidth: 720 },
   title: { fontFamily: fonts.bold, fontSize: 17, color: colors.night, textAlign: 'center' },
   titleCompact: { fontSize: 15 },
   sub: { fontFamily: fonts.semibold, fontSize: 13, color: colors.muted, textAlign: 'center' },
@@ -298,8 +313,8 @@ const styles = StyleSheet.create({
   rankChipPressed: { transform: [{ translateY: 3 }], shadowOpacity: 0 },
   rankText: { fontFamily: fonts.bold, fontSize: 22, color: colors.night, writingDirection: 'ltr' },
   offerRow: { flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'stretch' },
+  wideOfferRow: { width: 285, alignSelf: 'center' },
   flex: { flex: 1 },
-  wide: { alignSelf: 'stretch' },
   waiting: { fontFamily: fonts.semibold, fontSize: 16, color: colors.night, textAlign: 'center' },
   isolatedRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   isolatedIcon: { fontSize: 22 },
@@ -335,6 +350,7 @@ const styles = StyleSheet.create({
     paddingRight: 5,
   },
   ldTokens: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1 },
+  ldRowCompact: { paddingVertical: 2 },
   token: {
     width: 28,
     height: 28,

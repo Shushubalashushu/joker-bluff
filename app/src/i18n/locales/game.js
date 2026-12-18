@@ -54,6 +54,7 @@ export default {
 
     // ---- opponent seats
     'seat.a11yMuted': '{name}, muted',
+    'seat.a11yRole': '{name}, {role}',
 
     // ---- action panel
     'action.askFor': 'Ask {name} for a rank:',
@@ -98,8 +99,11 @@ export default {
     'table.rejected': 'Rejected',
     'table.pending': 'Pending',
     'table.gotAny': '“Got any {rank}s?”',
-    'table.youPicking': 'You are picking a rank…',
-    'table.picking': '{name} is picking a rank…',
+    'table.ask': 'Ask',
+    'table.pass': 'Pass',
+    'table.clockwise': 'Clockwise turn order',
+    'table.a11yAsks': '{from} asks {to}',
+    'table.a11yPasses': '{from} offers a card to {to}',
     'table.a11yLieDeye': 'Lie Deye used on this card',
   },
 
@@ -147,6 +151,7 @@ export default {
     'suit.spades': 'עלה',
 
     'seat.a11yMuted': '{name}, מושתק/ת',
+    'seat.a11yRole': '{name}, {role}',
 
     'action.askFor': 'בקש/י מ{name} ערך:',
     'action.a11yAskRank': 'לבקש {rank}',
@@ -187,8 +192,11 @@ export default {
     'table.rejected': 'נדחה',
     'table.pending': 'ממתין',
     'table.gotAny': '״יש לך {rank}?״',
-    'table.youPicking': 'את/ה בוחר/ת ערך…',
-    'table.picking': '{name} בוחר/ת ערך…',
+    'table.ask': 'בקשה',
+    'table.pass': 'מסירה',
+    'table.clockwise': 'סדר התורות עם כיוון השעון',
+    'table.a11yAsks': '{from} מבקש/ת קלף מ־{to}',
+    'table.a11yPasses': '{from} מציע/ה קלף ל־{to}',
     'table.a11yLieDeye': 'נעשה שימוש ב-Lie Deye על הקלף הזה',
   },
 };

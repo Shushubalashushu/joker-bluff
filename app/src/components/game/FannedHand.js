@@ -296,8 +296,8 @@ export default function FannedHand({
   const center = (n - 1) / 2;
   const desktop = s.w > CARD_SIZES.lg.w;
   // The wider outer corners swing lower. Give them room, including their shadow.
-  const fanInset = desktop ? Math.ceil(s.w * Math.sin(Math.max(0, center) * 7 * Math.PI / 180) / 2) + 2 : 0;
-  const height = desktop ? handHeight(s.h, n) + fanInset + 18
+  const fanInset = Math.ceil(s.w * Math.sin(Math.max(0, center) * 7 * Math.PI / 180) / 2) + 2;
+  const height = desktop ? handHeight(s.h, n) + fanInset + (compact ? 2 : 18)
     : compact ? handHeight(s.h, n, 0) : handHeight(s.h, 5);
   // Outer cards drop by center² * 5 px on the arc - anchor high enough that they
   // never slide under the home indicator / out of the safe area.

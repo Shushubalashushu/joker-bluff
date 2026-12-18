@@ -5,7 +5,6 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withRepeat,
-  withSequence,
   withTiming,
 } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
@@ -14,144 +13,82 @@ import { useI18n } from '../../i18n';
 import { playerName } from '../../utils/playerName';
 import { colors, fonts } from '../../theme';
 
-/**
- * Opponent avatar on the table rim.
- *  - spotlight: one of the 2 players in the current transaction (glowing, pulsing ring)
- *  - muted:     everyone else during a transaction (dimmed + "Muted" badge)
- *  - acting:    whose move it is right now (thinking bubble)
- *  - 👁️ chip:   their Lie Deye token balance
- */
-export default function OpponentSeat({ player, seat, spotlight, muted, acting, role, compact = false, size: sizeProp, width = 78 }) {
+export const SEAT_COLORS = { ASKER: colors.teal, GIVER: colors.pink };
+
+export default function OpponentSeat({ player, seat, muted, acting, role, size, dense }) {
   const { t, lang, textStyle } = useI18n();
   const name = playerName(player, t, lang);
   const seatLabel = player?.isBot ? t('bots.seatA11y', { name }) : name;
-  const size = sizeProp || (compact ? 46 : 54);
+  const label = role ? t('seat.a11yRole', { name: seatLabel, role: t(`role.${role}`) })
+    : muted ? t('seat.a11yMuted', { name: seatLabel }) : seatLabel;
+  const color = SEAT_COLORS[role];
+  const connected = player?.connected !== false;
   const pulse = useSharedValue(0);
 
   useEffect(() => {
-    if (spotlight) {
-      pulse.value = withRepeat(withSequence(withTiming(1, { duration: 650 }), withTiming(0, { duration: 650 })), -1);
-    } else {
-      cancelAnimation(pulse);
-      pulse.value = withTiming(0);
-    }
-  }, [spotlight, pulse]);
+    pulse.value = acting ? withRepeat(withTiming(1, { duration: 650 }), -1, true) : 0;
+    return () => cancelAnimation(pulse);
+  }, [acting, pulse]);
 
-  const ringStyle = useAnimatedStyle(() => ({
-    opacity: 0.35 + pulse.value * 0.65,
-    transform: [{ scale: 1 + pulse.value * 0.12 }],
-  }));
-
-  const connected = player?.connected !== false;
+  const ringStyle = useAnimatedStyle(() => ({ opacity: 0.65 + pulse.value * 0.35 }));
 
   return (
-    <View style={[styles.wrap, { width }, muted && styles.mutedWrap]} accessibilityLabel={muted ? t('seat.a11yMuted', { name: seatLabel }) : seatLabel}>
-      <View style={{ width: size + 14, height: size + 14, alignItems: 'center', justifyContent: 'center' }}>
-        {spotlight && (
+    <View style={[styles.wrap, muted && styles.muted]} accessibilityLabel={label}>
+      <View style={[styles.avatar, { width: size + 6, height: size + 6 }]}>
+        {!!role && (
           <Animated.View
-            style={[styles.ring, { width: size + 14, height: size + 14, borderRadius: (size + 14) / 2 }, ringStyle]}
+            testID={acting ? 'acting-seat-ring' : 'participating-seat-ring'}
+            style={[styles.ring, { borderRadius: (size + 6) / 2, borderColor: color }, ringStyle]}
           />
         )}
-        <Avatar
-          avatarId={player?.avatarId ?? 0}
-          size={size}
-          ring={spotlight ? colors.yellow : colors.night}
-          style={!connected && { opacity: 0.45 }}
-        />
-
-        {muted && (
-          <View style={styles.mutedBadge}>
-            <Ionicons name="volume-mute" size={13} color={colors.white} />
+        <Avatar avatarId={player?.avatarId ?? 0} size={size} ring={color ?? colors.night} style={!connected && styles.offline} />
+        {player?.isBot && <Text style={styles.bot} aria-hidden>🤖</Text>}
+        {(!connected || muted) && (
+          <View style={styles.status}>
+            <Ionicons name={connected ? 'volume-mute' : 'cloud-offline'} size={9} color={colors.white} />
           </View>
         )}
-        {!connected && (
-          <View style={styles.offlineBadge}>
-            <Ionicons name="cloud-offline" size={12} color={colors.white} />
-          </View>
-        )}
-        {acting && (
-          <View style={[styles.thinking, compact && styles.thinkingCompact]}>
-            <Text style={styles.thinkingText}>💭</Text>
-          </View>
-        )}
-
-        {/* card count + Lie Deye balance */}
-        <View style={styles.chipRow}>
-          <View style={styles.countChip}>
-            <Text style={styles.countText}>🂠 {seat.cardCount}</Text>
-          </View>
-          {typeof seat.tokens === 'number' && (
-            <View style={[styles.countChip, styles.tokenChip]}>
-              <Text style={styles.countText}>👁️{seat.tokens}</Text>
-            </View>
-          )}
-        </View>
       </View>
 
-      <View style={styles.nameFrame}>
-        {player?.isBot && <Text style={styles.botIcon} accessible={false}>🤖</Text>}
-        <Text style={[styles.name, spotlight && styles.nameSpot]} numberOfLines={1} ellipsizeMode="tail">{name}</Text>
+      <Text testID="seat-name" style={[styles.name, dense && styles.denseName, textStyle]} numberOfLines={1} ellipsizeMode="tail">
+        {name}
+      </Text>
+      <View testID="seat-counts" style={[styles.counts, dense && styles.denseCounts]}>
+        <View style={styles.count}>
+          <Ionicons name="albums-outline" size={dense ? 9 : 12} color={colors.night} />
+          <Text style={[styles.number, dense && styles.denseNumber]}>{seat.cardCount}</Text>
+        </View>
+        <View style={styles.count}>
+          <Ionicons name="eye" size={dense ? 9 : 12} color={colors.darkOrange} />
+          <Text style={[styles.number, dense && styles.denseNumber]}>{seat.tokens}</Text>
+        </View>
       </View>
       {!!role && (
-        <View style={[styles.role, role === 'GIVER' ? styles.roleGiver : styles.roleAsker]}>
-          <Text style={[styles.roleText, textStyle]}>{t(`role.${role}`)}</Text>
+        <View testID={`seat-role-${role}`} style={[styles.role, { backgroundColor: color }, dense && styles.denseRole]}>
+          <Text style={[styles.roleText, dense && styles.denseRoleText, textStyle]} numberOfLines={1}>{t(`role.${role}`)}</Text>
         </View>
       )}
-      {muted && <Text style={[styles.mutedText, textStyle]}>{t('role.muted')}</Text>}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrap: { alignItems: 'center', minWidth: 0 },
-  mutedWrap: { opacity: 0.45 },
-  ring: { position: 'absolute', borderWidth: 4, borderColor: colors.yellow, backgroundColor: 'rgba(255,210,63,0.25)' },
-  mutedBadge: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: colors.red,
-    borderWidth: 2,
-    borderColor: colors.night,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  offlineBadge: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: colors.muted,
-    borderWidth: 2,
-    borderColor: colors.night,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  thinking: { position: 'absolute', top: -12, left: -6 },
-  thinkingCompact: { top: -4 },
-  thinkingText: { fontSize: 20 },
-  chipRow: { position: 'absolute', bottom: -4, flexDirection: 'row', gap: 2 },
-  countChip: {
-    backgroundColor: colors.white,
-    borderRadius: 10,
-    borderWidth: 2,
-    borderColor: colors.night,
-    paddingHorizontal: 5,
-  },
-  tokenChip: { backgroundColor: colors.yellow, paddingHorizontal: 3 },
-  countText: { fontFamily: fonts.bold, fontSize: 11, color: colors.night },
-  nameFrame: { alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 2, minWidth: 0, overflow: 'hidden', marginTop: 6 },
-  botIcon: { fontSize: 10 },
-  name: { flexShrink: 1, fontFamily: fonts.bold, fontSize: 13, color: colors.white, textAlign: 'center' },
-  nameSpot: { color: colors.yellow },
-  role: { maxWidth: '100%', marginTop: 2, borderRadius: 8, paddingHorizontal: 4, paddingVertical: 1, borderWidth: 2, borderColor: colors.night },
-  roleGiver: { backgroundColor: colors.pink },
-  roleAsker: { backgroundColor: colors.teal },
-  roleText: { fontFamily: fonts.bold, fontSize: 10, color: colors.white, letterSpacing: 0.5, textAlign: 'center' },
-  mutedText: { fontFamily: fonts.bold, fontSize: 10, color: colors.red, letterSpacing: 1, marginTop: 2 },
+  wrap: { alignItems: 'center', minWidth: 0, gap: 2 },
+  muted: { opacity: 0.64 },
+  avatar: { alignItems: 'center', justifyContent: 'center' },
+  ring: { ...StyleSheet.absoluteFillObject, borderWidth: 2 },
+  bot: { position: 'absolute', left: 0, top: 0, fontSize: 10, lineHeight: 12 },
+  status: { position: 'absolute', right: 0, bottom: 0, backgroundColor: colors.night, borderRadius: 8, padding: 1 },
+  offline: { opacity: 0.45 },
+  name: { maxWidth: '100%', fontFamily: fonts.bold, fontSize: 13, lineHeight: 15, color: colors.white, textAlign: 'center' },
+  denseName: { fontSize: 10, lineHeight: 12 },
+  counts: { flexDirection: 'row', gap: 4, paddingHorizontal: 4, borderRadius: 10, backgroundColor: colors.cream },
+  denseCounts: { gap: 2, paddingHorizontal: 2 },
+  count: { flexDirection: 'row', alignItems: 'center', gap: 1 },
+  number: { fontFamily: fonts.bold, fontSize: 11, lineHeight: 15, color: colors.night },
+  denseNumber: { fontSize: 9, lineHeight: 12 },
+  role: { maxWidth: '100%', borderRadius: 6, paddingHorizontal: 4, borderWidth: 1, borderColor: colors.night },
+  denseRole: { paddingHorizontal: 2 },
+  roleText: { fontFamily: fonts.bold, fontSize: 10, lineHeight: 13, color: colors.night, textAlign: 'center' },
+  denseRoleText: { fontSize: 9, lineHeight: 12 },
 });

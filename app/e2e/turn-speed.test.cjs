@@ -171,6 +171,46 @@ async function checkDesktopHand(page, count, width) {
   }
 }
 
+async function checkTableRing(page, expected) {
+  const inspect = ({ opponents, phase, from, to, actor, cardCount, report }) => {
+    const node = (id) => document.querySelector(`[data-testid="${id}"]`);
+    const box = (element) => element?.getBoundingClientRect();
+    const seats = [...(node('opponent-arc')?.children || [])].map((element) => ({
+      id: element.dataset.testid.slice('opponent-seat-'.length),
+      bounds: box(element),
+      badges: [...element.querySelectorAll('[data-testid^="seat-"]')].map(box),
+    }));
+    const timer = box(document.querySelector('[role="progressbar"]'));
+    const table = box(node('game-table'));
+    const actions = box(node('game-actions'));
+    const local = box(node('local-seat'));
+    const hand = [...(node('player-hand')?.querySelectorAll('[role="button"]') || [])].map(box);
+    const exchange = node(`exchange-${phase}`);
+    const origin = box(node(`exchange-from-${from}`));
+    const target = box(node(`exchange-to-${to}`));
+    const acting = node(`opponent-seat-${actor}`)?.querySelector('[data-testid="acting-seat-ring"]');
+    const inside = (rect) => rect && rect.top >= 0 && rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
+    const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    if (report) return { viewport: [innerWidth, innerHeight], seats, table, timer, actions, local, hand, exchange: exchange?.textContent };
+    return seats.length === opponents.length && hand.length === cardCount && inside(timer) && inside(table) &&
+      inside(actions) && inside(local) && Math.abs((local.left + local.right) / 2 - innerWidth / 2) <= 1 &&
+      hand.every((card) => inside(card) && card.top >= actions.bottom && card.top >= table.bottom) &&
+      exchange && origin && target && origin.right < target.left && (!opponents.includes(actor) || acting) &&
+      seats[0].bounds.top > seats[Math.floor(seats.length / 2)].bounds.top &&
+      Math.abs(seats[0].bounds.top - seats.at(-1).bounds.top) < 5 &&
+      seats.every(({ id, bounds, badges }, i) => id === opponents[i] && inside(bounds) && bounds.top >= timer.bottom &&
+        !overlaps(bounds, table) && (i === 0 || seats[i - 1].bounds.right <= bounds.left) &&
+        badges.every((badge, j) => badge.left >= bounds.left && badge.right <= bounds.right &&
+          (j === 0 || badges[j - 1].bottom <= badge.top)));
+  };
+  try {
+    await page.waitForFunction(inspect, expected);
+  } catch {
+    assert.fail(`Table ring did not fit for ${JSON.stringify(expected)}. ${JSON.stringify(await page.evaluate(inspect, { ...expected, report: true }))}`);
+  }
+  return page.getByTestId('opponent-arc').locator(':scope > *').evaluateAll((seats) => seats.map((seat) => [seat.offsetLeft, seat.offsetTop]));
+}
+
 function arrangePortraits(room, playerId, ranks) {
   const { hands } = room.game;
   const hand = hands.get(playerId);
@@ -731,6 +771,76 @@ test('desktop and mobile card artwork fits hands, revealed offers and bilingual 
   await mobile.setViewportSize({ width: 375, height: 610 });
   await checkMobileResults(mobile, 'he', 8);
   assert.deepEqual(errors, []);
+});
+
+test('the clockwise arc and exchange cues fit four and eight seats in both languages', { timeout: 60000 }, async () => {
+  for (const count of [4, 8]) {
+    const desktop = await browser.newPage({ viewport: { width: 1280, height: 690 } });
+    const viewport = count === 8 ? { width: 375, height: 667 } : { width: 390, height: 700 };
+    const mobile = await browser.newPage({ viewport, isMobile: true, hasTouch: true });
+    for (const [page, nickname] of [[desktop, `Arc Host ${count}`], [mobile, `Arc Guest ${count}`]]) {
+      page.setDefaultTimeout(5000);
+      await page.goto(url);
+      await page.getByRole('textbox', { name: 'Nickname' }).fill(nickname);
+      await button(page, 'Private Game').click();
+    }
+    await button(desktop, 'Create Private Lobby').click();
+    const room = await until(() => [...server.rooms.rooms.values()].find((entry) => entry.nicknameOf(entry.hostId) === `Arc Host ${count}`));
+    await mobile.getByRole('textbox', { name: 'Enter room code' }).fill(room.code);
+    await button(mobile, 'Join').click();
+    await mobile.getByText('Standard · 2 minutes', { exact: true }).waitFor();
+    const guestId = room.players.find(({ id }) => id !== room.hostId).id;
+    while (room.players.length < count) room.addBot(room.hostId);
+    let setupDraw = 0;
+    room.setupRandom = () => setupDraw++ === 0 ? 0.6 : 0.999999;
+    room.botDelay = () => 20000;
+    await button(desktop, 'Start Game!').click();
+    await countdown(desktop).waitFor();
+    assert.notDeepEqual(room.game.seats, room.players.map(({ id }) => id));
+    advanceToHolder(room, room.hostId);
+    assert.equal(room.game.activeId, guestId);
+
+    const check = async (phase, lang) => {
+      const { holderId, activeId, actorId, hands } = room.game;
+      const cue = phase === 'ask' ? (lang === 'he' ? 'בקשה' : 'Ask') : (lang === 'he' ? 'מסירה' : 'Pass');
+      return Promise.all([[desktop, room.hostId], [mobile, guestId]].map(async ([page, id]) => {
+        const order = room.game.getStateFor(id).seats.map((seat) => seat.id);
+        const own = order.indexOf(id);
+        const opponents = [...order.slice(own + 1), ...order.slice(0, own)];
+        const from = phase === 'ask' ? activeId : holderId;
+        const to = phase === 'ask' ? holderId : activeId;
+        await page.getByTestId(`exchange-${phase}`).getByText(cue, { exact: true }).waitFor();
+        await page.getByTestId('seat-role-GIVER').getByText(lang === 'he' ? 'נותן' : 'GIVER', { exact: true }).waitFor();
+        await page.getByTestId('seat-role-ASKER').getByText(lang === 'he' ? 'מבקש' : 'ASKER', { exact: true }).waitFor();
+        return checkTableRing(page, { opponents, phase, from, to, actor: actorId, cardCount: hands.get(id).length });
+      }));
+    };
+
+    const english = await check('ask', 'en');
+    await checkDesktopHand(desktop, 5, 104);
+    await desktop.setViewportSize({ width: 1440, height: 860 });
+    await checkDesktopHand(desktop, 5, 128);
+    const wideEnglish = await check('ask', 'en');
+    for (const page of [desktop, mobile]) await button(page, 'Switch language (English / Hebrew)').click();
+    assert.deepEqual(await check('ask', 'he'), wideEnglish);
+    await desktop.setViewportSize({ width: 1280, height: 690 });
+    await desktop.waitForFunction(() => getComputedStyle(document.querySelector('[data-testid="player-hand"] [role="button"]')).width === '104px');
+    assert.deepEqual(await check('ask', 'he'), english);
+
+    const rank = room.game.ranks[0];
+    room.act(guestId, 'request_card', { rank });
+    await check('pass', 'he');
+    room.act(room.hostId, 'offer_card', { cardId: safeOffer(room.game).id, substituteRank: 'JOKER' });
+    room.act(guestId, 'player_decision', { accept: false });
+    room.act(room.hostId, 'offer_card', { cardId: safeOffer(room.game).id });
+    await check('pass', 'he');
+    for (const page of [desktop, mobile]) await button(page, 'החלפת שפה (אנגלית / עברית)').click();
+    await check('pass', 'en');
+    room.act(guestId, 'player_decision', { accept: true, offerIndex: 0 });
+    await check('ask', 'en');
+    await checkDesktopHand(desktop, 4, 104);
+    await Promise.all([desktop.close(), mobile.close()]);
+  }
 });
 
 test('desktop and mobile players can send, copy and open private-room invites in both languages', { timeout: 45000 }, async () => {
