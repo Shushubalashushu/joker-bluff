@@ -2,7 +2,6 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, { ZoomIn, FadeIn } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons } from '@expo/vector-icons';
 import PlayingCard, { CARD_SIZES } from './PlayingCard';
 import { SEAT_COLORS } from './OpponentSeat';
 import OfferDeclaration from './OfferDeclaration';
@@ -63,13 +62,18 @@ function OfferSlot({ number, offer, forcedSlot, showFace, cardSize, width, avail
  */
 export default function TableArea({ game, nameOf, myId, cardSize = 'md', width, concealed = false, compact = false, wide = false, shortDecision = false }) {
   const { t, textStyle, isRTL } = useI18n();
-  const arrow = isRTL ? 'arrow-back' : 'arrow-forward';
   const asking = game.phase === PHASES.REQUEST;
   const from = asking ? game.activeId : game.holderId;
   const to = asking ? game.holderId : game.activeId;
   const fromRole = asking ? 'ASKER' : 'GIVER';
   const toRole = asking ? 'GIVER' : 'ASKER';
-  const displayName = (id) => id === myId ? t('common.you') : nameOf(id);
+  const fromName = from === myId ? t('common.you') : nameOf(from);
+  const toName = to === myId ? t(asking ? 'table.fromYou' : 'table.toYou') : nameOf(to);
+  const exchangeKey = `table.${asking ? 'ask' : 'pass'}${from === myId ? 'Self' : to === myId ? 'ToYou' : 'Other'}`;
+  const exchange = rich(t(exchangeKey), {
+    from: <Text testID={`exchange-from-${from}`} style={[styles.tradeName, { backgroundColor: SEAT_COLORS[fromRole] }, textStyle]} numberOfLines={1}>{fromName}</Text>,
+    to: <Text testID={`exchange-to-${to}`} style={[styles.tradeName, { backgroundColor: SEAT_COLORS[toRole] }, textStyle]} numberOfLines={1}>{toName}</Text>,
+  });
   const isHolderView = myId === game.holderId;
   const choosing = myId === game.activeId && game.phase === PHASES.DECISION && game.offers.length === 2;
   const slotGap = compact || width < 235 ? 6 : 14;
@@ -97,13 +101,11 @@ export default function TableArea({ game, nameOf, myId, cardSize = 'md', width, 
               <View
                 style={[styles.tradeRow, isRTL && styles.tradeRTL]}
                 testID={asking ? 'exchange-ask' : 'exchange-pass'}
-                accessibilityLabel={t(asking ? 'table.a11yAsks' : 'table.a11yPasses', { from: nameOf(from), to: nameOf(to) })}
+                accessibilityLabel={t(exchangeKey, { from: fromName, to: toName })}
               >
-                <Text testID={`exchange-from-${from}`} style={[styles.tradeName, { backgroundColor: SEAT_COLORS[fromRole] }, textStyle]} numberOfLines={1} ellipsizeMode="tail">{displayName(from)}</Text>
-                <Ionicons testID={`exchange-arrow-${isRTL ? 'left' : 'right'}`} name={arrow} size={13} color={colors.yellow} />
-                <Text style={[styles.directionLabel, textStyle]}>{t(asking ? 'table.ask' : 'table.pass')}</Text>
-                <Ionicons name={arrow} size={13} color={colors.yellow} />
-                <Text testID={`exchange-to-${to}`} style={[styles.tradeName, { backgroundColor: SEAT_COLORS[toRole] }, textStyle]} numberOfLines={1} ellipsizeMode="tail">{displayName(to)}</Text>
+                {exchange.filter((part) => typeof part !== 'string' || part.trim()).map((part, index) => typeof part === 'string'
+                  ? <Text key={index} style={[styles.directionLabel, textStyle]} numberOfLines={1}>{part.trim()}</Text>
+                  : part)}
               </View>
               {wide && (
                 <View style={[styles.turnOrder, isRTL && styles.tradeRTL]} accessibilityLabel={t('table.counterClockwise')}>

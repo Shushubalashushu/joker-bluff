@@ -186,8 +186,10 @@ async function checkTableRing(page, expected) {
     const local = box(node('local-seat'));
     const hand = [...(node('player-hand')?.querySelectorAll('[role="button"]') || [])].map(box);
     const exchange = node(`exchange-${phase}`);
-    const origin = box(node(`exchange-from-${from}`));
-    const target = box(node(`exchange-to-${to}`));
+    const originElement = node(`exchange-from-${from}`);
+    const targetElement = node(`exchange-to-${to}`);
+    const origin = box(originElement);
+    const target = box(targetElement);
     const acting = node(`opponent-seat-${actor}`)?.querySelector('[data-testid="acting-seat-ring"]');
     const visibleHeight = visualViewport?.height ?? innerHeight;
     const inside = (rect) => rect && rect.top >= 0 && rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= visibleHeight;
@@ -199,7 +201,9 @@ async function checkTableRing(page, expected) {
       hand.every((card) => inside(card) && card.top >= actions.bottom && card.top >= table.bottom) &&
       tableViewport.scrollHeight <= tableViewport.clientHeight + 1 && window.scrollY === 0 &&
       exchange && origin && target && (lang === 'he' ? target.right < origin.left : origin.right < target.left) &&
-      exchange.querySelector(`[data-testid="exchange-arrow-${lang === 'he' ? 'left' : 'right'}"]`) &&
+      exchange.children.length === 3 && !/[←→]/.test(exchange.textContent) &&
+      getComputedStyle(originElement).backgroundColor === (phase === 'ask' ? 'rgb(46, 196, 182)' : 'rgb(255, 79, 163)') &&
+      getComputedStyle(targetElement).backgroundColor === (phase === 'ask' ? 'rgb(255, 79, 163)' : 'rgb(46, 196, 182)') &&
       (!opponents.includes(actor) || acting) && seats[0].bounds.x > local.x && seats.at(-1).bounds.right < local.right &&
       seats[0].bounds.x > seats.at(-1).bounds.x &&
       seats[0].bounds.top > seats[Math.floor(seats.length / 2)].bounds.top &&
@@ -215,6 +219,41 @@ async function checkTableRing(page, expected) {
     assert.fail(`Table ring did not fit for ${JSON.stringify(expected)}. ${JSON.stringify(await page.evaluate(inspect, { ...expected, report: true }))}`);
   }
   return page.getByTestId('opponent-arc').locator(':scope > *').evaluateAll((seats) => seats.map((seat) => [seat.offsetLeft, seat.offsetTop]));
+}
+
+async function checkRejectionPill(page, lang) {
+  await page.waitForFunction((locale) => {
+    const toast = document.querySelector('[data-testid="status-toast"]');
+    const text = toast?.querySelector('[data-testid="status-toast-text"]');
+    const icon = toast?.querySelector('[data-testid="status-toast-icon"]');
+    const expected = locale === 'he' ? 'את/ה דחה/תה את הצעה #1' : 'You rejected offer #1';
+    if (text?.textContent.replace(/[\u2066-\u2069]/g, '') !== expected || icon?.textContent !== '✋') return false;
+    const border = toast.getBoundingClientRect();
+    const inside = (element) => {
+      const { top, bottom } = element.getBoundingClientRect();
+      return top - border.top >= 7.5 && border.bottom - bottom >= 7.5 &&
+        Math.abs((top + bottom) - (border.top + border.bottom)) < 1;
+    };
+    const cards = [...document.querySelectorAll('[data-testid="player-hand"] [role="button"]')];
+    return getComputedStyle(toast).borderBottomColor === 'rgb(255, 210, 63)' && inside(text) && inside(icon) &&
+      cards.length === 4 && cards.every((card) => card.getBoundingClientRect().bottom <= visualViewport.height);
+  }, lang);
+}
+
+function expectedExchange(room, localId, from, to, phase, lang) {
+  const name = (id) => {
+    const player = room.players.find((entry) => entry.id === id);
+    return player.botName?.[lang] ?? player.nickname;
+  };
+  const asking = phase === 'ask';
+  if (lang === 'he') {
+    const subject = localId === from ? 'את/ה' : name(from);
+    if (asking) return `${subject} מבקש/ת ${localId === to ? 'ממך' : `מ־${name(to)}`}`;
+    return `${subject} מוסר/ת ${localId === to ? 'לך' : `ל־${name(to)}`}`;
+  }
+  const subject = localId === from ? 'You' : name(from);
+  const verb = asking ? (localId === from ? 'ask' : 'asks') : (localId === from ? 'pass to' : 'passes to');
+  return `${subject} ${verb} ${localId === to ? 'you' : name(to)}`;
 }
 
 async function checkFanIndices(page, count) {
@@ -854,7 +893,6 @@ test('counter-clockwise seating, hand stacks and short portrait decisions fit in
 
     const check = async (phase, lang) => {
       const { holderId, activeId, actorId, hands } = room.game;
-      const cue = phase === 'ask' ? (lang === 'he' ? 'בקשה' : 'Ask') : (lang === 'he' ? 'מסירה' : 'Pass');
       const turnOrder = lang === 'he' ? 'סדר התורות נגד כיוון השעון' : 'Counter-clockwise turn order';
       await desktop.getByText(turnOrder, { exact: true }).waitFor();
       await desktop.getByText('↺', { exact: true }).waitFor();
@@ -865,7 +903,11 @@ test('counter-clockwise seating, hand stacks and short portrait decisions fit in
         const opponents = Array.from({ length: count - 1 }, (_, offset) => order[(own + count - 1 - offset) % count]);
         const from = phase === 'ask' ? activeId : holderId;
         const to = phase === 'ask' ? holderId : activeId;
-        await page.getByTestId(`exchange-${phase}`).getByText(cue, { exact: true }).waitFor();
+        const phrase = expectedExchange(room, id, from, to, phase, lang);
+        await page.waitForFunction(({ phase, phrase }) => {
+          const exchange = document.querySelector(`[data-testid="exchange-${phase}"]`);
+          return exchange?.getAttribute('aria-label')?.replace(/[\u2066-\u2069]/g, '') === phrase;
+        }, { phase, phrase });
         await page.getByTestId('seat-role-GIVER').getByText(lang === 'he' ? 'נותן' : 'GIVER', { exact: true }).waitFor();
         await page.getByTestId('seat-role-ASKER').getByText(lang === 'he' ? 'מבקש' : 'ASKER', { exact: true }).waitFor();
         if (phase === 'ask' && id === actorId) assert.equal(opponents[0], holderId);
@@ -913,6 +955,12 @@ test('counter-clockwise seating, hand stacks and short portrait decisions fit in
       await check('pass', 'en');
     }
     room.act(guestId, 'player_decision', { accept: false });
+    if (count === 4) {
+      await checkRejectionPill(mobile, 'en');
+      await button(mobile, 'Switch language (English / Hebrew)').click();
+      await checkRejectionPill(mobile, 'he');
+      await button(mobile, 'החלפת שפה (אנגלית / עברית)').click();
+    }
     room.act(room.hostId, 'offer_card', { cardId: safeOffer(room.game).id });
     await button(mobile, 'Take 2nd').waitFor();
     await check('pass', 'en');
@@ -923,6 +971,15 @@ test('counter-clockwise seating, hand stacks and short portrait decisions fit in
     await check('ask', 'he');
     await checkDesktopHand(desktop, 4, 104);
     if (count === 4) {
+      const observerAsk = room.game.activeId;
+      room.act(observerAsk, 'request_card', { rank });
+      await check('pass', 'he');
+      await switchLanguage('he');
+      await check('pass', 'en');
+      room.act(guestId, 'offer_card', { cardId: safeOffer(room.game).id });
+      room.act(observerAsk, 'player_decision', { accept: true });
+      await check('ask', 'en');
+      await switchLanguage('en');
       const order = room.game.seats;
       advanceToHolder(room, order[(order.indexOf(room.hostId) + count - 1) % count]);
       arrangePortraits(room, room.hostId, ['A', 'K', 'Q', 'J']);
