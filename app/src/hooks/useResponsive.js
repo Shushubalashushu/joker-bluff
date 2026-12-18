@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
-import { useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import useVisibleWindow from './useVisibleWindow';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
@@ -19,7 +19,7 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
  * home indicator.
  */
 export default function useResponsive() {
-  const { width, height } = useWindowDimensions();
+  const { width, height } = useVisibleWindow();
   const insets = useSafeAreaInsets();
 
   return useMemo(() => {

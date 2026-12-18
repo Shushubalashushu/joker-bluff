@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
-import { Modal, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Modal, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { BounceIn, FadeIn, FadeInUp, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, ZoomIn } from 'react-native-reanimated';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import Avatar from '../common/Avatar';
 import CartoonButton from '../common/CartoonButton';
 import PlayingCard from './PlayingCard';
-import OfferDeclaration from './OfferDeclaration';
+import useVisibleWindow from '../../hooks/useVisibleWindow';
 import { LIE_DEYE } from '../../config';
 import { useI18n } from '../../i18n';
 import { rich } from '../../i18n/rich';
@@ -65,14 +65,15 @@ function MobileHands({ podium, summary, label, children }) {
  * Wrapped in its own SafeAreaProvider: RN Modals render in a separate native
  * window, so they don't inherit the app's safe-area context.
  */
-export default function GameOverModal({ visible, result, lastTransfer, economy = LIE_DEYE, players, seats = [], myId, isHost, onPlayAgain, onEndGame, onLeave }) {
+export default function GameOverModal({ visible, result, economy = LIE_DEYE, players, seats = [], myId, isHost, onPlayAgain, onEndGame, onLeave }) {
   const { t, tError, lang, textStyle, alignStart, isRTL } = useI18n();
-  const { width } = useWindowDimensions();
+  const { width, height } = useVisibleWindow();
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
   if (!result) return null;
 
   const mobile = width < 600;
+  const scrollPodium = mobile && Object.keys(result.hands).length > 4;
   const byId = Object.fromEntries(players.map((p) => [p.id, p]));
   const tokensOf = Object.fromEntries(seats.map((s) => [s.id, s.tokens]));
   const winner = byId[result.winnerId];
@@ -81,6 +82,8 @@ export default function GameOverModal({ visible, result, lastTransfer, economy =
   const iLost = result.loserId === myId;
   const title = t(iWon ? 'results.win' : iLost ? 'results.loss' : 'results.over');
   const quad = rich(t('results.quad'), { rank: <Text {...noTranslateProps}>{result.winningRank}</Text> });
+  const winnerName = playerName(winner, t, lang);
+  const outcome = rich(t('results.outcome', { name: winnerName }), { rank: <Text {...noTranslateProps}>{result.winningRank}</Text> });
 
   const run = (key, fn) => async () => {
     setBusy(key);
@@ -92,23 +95,22 @@ export default function GameOverModal({ visible, result, lastTransfer, economy =
 
   const podium = (
     <View style={styles.podium} testID="round-podium">
-      <View style={[styles.podiumCol, !mobile && styles.desktopPodiumCol]}>
-        {mobile && <Text style={styles.medal}>🏆</Text>}
-        <Avatar avatarId={winner?.avatarId ?? 0} size={mobile ? 54 : 62} ring={colors.gold} />
-        <View style={[styles.podiumDetails, !mobile && styles.desktopPodiumDetails]}>
-          <Text style={[styles.podiumName, textStyle]} numberOfLines={1}>{!mobile && '🏆 '}{playerName(winner, t, lang)}</Text>
-          <Text style={[styles.podiumSub, textStyle]}>{quad}</Text>
-          <Animated.View entering={ZoomIn.delay(700)} style={styles.bonus}>
-            <Text style={[styles.bonusText, textStyle]}>{t('results.bonus', { amount: economy.WIN_BONUS })}</Text>
+      <View style={[styles.podiumCol, !scrollPodium && styles.inlinePodiumCol, isRTL && !scrollPodium && styles.rtlRow]}>
+        {scrollPodium && <Text style={styles.medal}>🏆</Text>}
+        <Avatar avatarId={winner?.avatarId ?? 0} size={mobile ? scrollPodium ? 46 : 36 : 52} ring={colors.gold} />
+        <View style={[styles.podiumDetails, !scrollPodium && styles.inlinePodiumDetails, isRTL && styles.podiumDetailsRTL]}>
+          <Text style={[styles.podiumName, textStyle]} numberOfLines={1}>{!scrollPodium && '🏆 '}{winnerName}</Text>
+          <Animated.View testID="round-bonus" entering={ZoomIn.delay(500)} style={styles.bonus}>
+            <Text style={[styles.bonusText, textStyle]}>{rich(t('results.bonus', { amount: economy.WIN_BONUS }), { token: <Text {...noTranslateProps}>Lie Deye</Text> })}</Text>
           </Animated.View>
         </View>
       </View>
       {loser && (
-        <View style={[styles.podiumCol, !mobile && styles.desktopPodiumCol]}>
-          {mobile && <Text style={styles.medal}>🤡</Text>}
-          <Avatar avatarId={loser.avatarId} size={mobile ? 48 : 52} ring={colors.red} />
-          <View style={[styles.podiumDetails, !mobile && styles.desktopPodiumDetails]}>
-            <Text style={[styles.podiumName, textStyle]} numberOfLines={1}>{!mobile && '🤡 '}{playerName(loser, t, lang)}</Text>
+        <View style={[styles.podiumCol, !scrollPodium && styles.inlinePodiumCol, isRTL && !scrollPodium && styles.rtlRow]}>
+          {scrollPodium && <Text style={styles.medal}>🤡</Text>}
+          <Avatar avatarId={loser.avatarId} size={mobile ? scrollPodium ? 40 : 36 : 48} ring={colors.red} />
+          <View style={[styles.podiumDetails, !scrollPodium && styles.inlinePodiumDetails, isRTL && styles.podiumDetailsRTL]}>
+            <Text style={[styles.podiumName, textStyle]} numberOfLines={1}>{!scrollPodium && '🤡 '}{playerName(loser, t, lang)}</Text>
             <Text style={[styles.podiumSub, styles.loser, textStyle]}>{t('results.joker')}</Text>
           </View>
         </View>
@@ -130,14 +132,14 @@ export default function GameOverModal({ visible, result, lastTransfer, economy =
   ));
 
   const hands = Object.entries(result.hands).map(([pid, cards], i) => (
-    <Animated.View key={pid} testID="revealed-hand" entering={mobile ? undefined : FadeInUp.delay(150 + i * 80)} style={[styles.handRow, mobile && styles.mobileHandRow]}>
-      <View style={[styles.handWho, mobile && styles.mobileHandWho]}>
+    <Animated.View key={pid} testID="revealed-hand" entering={mobile ? undefined : FadeInUp.delay(150 + i * 80)} style={[styles.handRow, mobile && styles.mobileHandRow, isRTL && styles.rtlRow]}>
+      <View testID="revealed-player" style={[styles.handWho, mobile && styles.mobileHandWho]}>
         <Text style={[styles.handName, alignStart]} numberOfLines={1} ellipsizeMode="tail">
           {pid === myId ? t('common.you') : playerName(byId[pid], t, lang, 'results.left')}
         </Text>
         {typeof tokensOf[pid] === 'number' && <Text style={[styles.handTokens, alignStart]}>👁️ {tokensOf[pid]}</Text>}
       </View>
-      <View style={styles.handCards} testID="revealed-cards">
+      <View style={[styles.handCards, isRTL && styles.rtlRow]} testID="revealed-cards">
         {cards.map((c) => <PlayingCard key={c.id} card={c} size="xs" highlighted={c.rank === 'JOKER'} />)}
       </View>
     </Animated.View>
@@ -170,12 +172,12 @@ export default function GameOverModal({ visible, result, lastTransfer, economy =
 
   return (
     <Modal visible={visible} transparent animationType="fade" statusBarTranslucent accessibilityLabel={title}>
-      <SafeAreaProvider style={viewport}>
+      <SafeAreaProvider style={[viewport, mobile && Platform.OS === 'web' && { maxHeight: height }]}>
         <SafeAreaView style={[styles.backdrop, mobile && styles.mobileBackdrop]} edges={['top', 'bottom', 'left', 'right']}>
-          <Animated.View entering={mobile ? FadeIn.duration(220) : BounceIn.duration(700)} style={[styles.card, mobile && styles.mobileCard]}>
+          <Animated.View entering={mobile ? FadeIn.duration(220) : BounceIn.duration(700)} style={[styles.card, mobile && styles.mobileCard, scrollPodium && styles.fullHeight]}>
             <Text accessibilityRole="header" style={[styles.headline, mobile && styles.mobileHeadline, textStyle]}>{title}</Text>
-            <OfferDeclaration declaration={lastTransfer?.declaration} style={styles.claim} />
-            {mobile ? (
+            <Text testID="round-outcome" style={[styles.outcome, textStyle]}>{outcome}</Text>
+            {scrollPodium ? (
               <MobileHands podium={podium} summary={summary} label={t('results.hands')}>{hands}</MobileHands>
             ) : (
               <>
@@ -205,7 +207,7 @@ export default function GameOverModal({ visible, result, lastTransfer, economy =
               ) : (
                 <Text style={[styles.waitText, textStyle]}>{t('results.wait')}</Text>
               )}
-              {isHost ? <View style={[styles.footerRow, isRTL && styles.footerRowRTL]}>{backButton}{leaveButton}</View> : leaveButton}
+              {isHost ? <View style={[styles.footerRow, isRTL && styles.rtlRow]}>{backButton}{leaveButton}</View> : leaveButton}
             </View>
           </Animated.View>
         </SafeAreaView>
@@ -216,7 +218,7 @@ export default function GameOverModal({ visible, result, lastTransfer, economy =
 
 const styles = StyleSheet.create({
   error: { fontFamily: fonts.semibold, color: colors.darkRed, textAlign: 'center' },
-  claim: { fontFamily: fonts.bold, color: colors.darkBlue, textAlign: 'center' },
+  outcome: { fontFamily: fonts.bold, color: colors.darkBlue, textAlign: 'center', fontSize: 14 },
   backdrop: { ...viewport, backgroundColor: colors.overlay, alignItems: 'center', justifyContent: 'center', padding: 18 },
   mobileBackdrop: { padding: 10 },
   card: {
@@ -231,7 +233,8 @@ const styles = StyleSheet.create({
     gap: 8,
     ...cartoonShadow,
   },
-  mobileCard: { height: '100%', maxWidth: 400, padding: 10, gap: 6 },
+  mobileCard: { maxWidth: 400, padding: 8, gap: 4 },
+  fullHeight: { height: '100%' },
   headline: {
     fontFamily: fonts.bold,
     fontSize: 32,
@@ -244,9 +247,10 @@ const styles = StyleSheet.create({
   mobileHeadline: { fontSize: 25 },
   podium: { flexDirection: 'row', justifyContent: 'space-around', alignItems: 'flex-end' },
   podiumCol: { alignItems: 'center', gap: 4, maxWidth: '48%' },
-  desktopPodiumCol: { flexDirection: 'row', alignSelf: 'center', gap: 8, minWidth: 0 },
+  inlinePodiumCol: { flexDirection: 'row', alignSelf: 'center', gap: 5, minWidth: 0 },
   podiumDetails: { gap: 4, alignItems: 'center', maxWidth: '100%' },
-  desktopPodiumDetails: { flexShrink: 1, minWidth: 0, alignItems: 'flex-start' },
+  inlinePodiumDetails: { flexShrink: 1, minWidth: 0, alignItems: 'flex-start' },
+  podiumDetailsRTL: { alignItems: 'flex-end' },
   medal: { fontSize: 21 },
   podiumName: { fontFamily: fonts.bold, fontSize: 16, color: colors.night, maxWidth: '100%' },
   podiumSub: { fontFamily: fonts.semibold, fontSize: 13, color: colors.darkGreen },
@@ -276,7 +280,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 8,
   },
-  mobileHandRow: { gap: 6 },
+  mobileHandRow: { gap: 6, paddingVertical: 4 },
   handWho: { width: 80 },
   mobileHandWho: { width: 66 },
   handName: { fontFamily: fonts.bold, fontSize: 13, color: colors.night },
@@ -285,7 +289,7 @@ const styles = StyleSheet.create({
   carry: { fontFamily: fonts.regular, fontSize: 11, color: colors.muted, textAlign: 'center' },
   buttons: { gap: 6 },
   footerRow: { flexDirection: 'row', gap: 6 },
-  footerRowRTL: { flexDirection: 'row-reverse' },
+  rtlRow: { flexDirection: 'row-reverse' },
   footerButton: { flex: 1, minWidth: 0 },
   replayIcon: { fontSize: 18 },
   waitText: { fontFamily: fonts.semibold, textAlign: 'center', color: colors.muted },

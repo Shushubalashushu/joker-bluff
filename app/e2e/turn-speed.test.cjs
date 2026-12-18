@@ -9,7 +9,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { setTimeout: wait } = require('node:timers/promises');
 const { promisify } = require('node:util');
-const { chromium } = require('playwright');
+const { chromium, webkit } = require('playwright');
 const express = require('../../server/node_modules/express');
 const { createGameServer } = require('../../server/src/index');
 const { BotPlayer } = require('../../server/src/game/BotPlayer');
@@ -172,7 +172,7 @@ async function checkDesktopHand(page, count, width) {
 }
 
 async function checkTableRing(page, expected) {
-  const inspect = ({ opponents, phase, from, to, actor, cardCount, report }) => {
+  const inspect = ({ opponents, phase, from, to, actor, cardCount, lang, report }) => {
     const node = (id) => document.querySelector(`[data-testid="${id}"]`);
     const box = (element) => element?.getBoundingClientRect();
     const seats = [...(node('opponent-arc')?.children || [])].map((element) => ({
@@ -189,13 +189,18 @@ async function checkTableRing(page, expected) {
     const origin = box(node(`exchange-from-${from}`));
     const target = box(node(`exchange-to-${to}`));
     const acting = node(`opponent-seat-${actor}`)?.querySelector('[data-testid="acting-seat-ring"]');
-    const inside = (rect) => rect && rect.top >= 0 && rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
+    const visibleHeight = visualViewport?.height ?? innerHeight;
+    const inside = (rect) => rect && rect.top >= 0 && rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= visibleHeight;
+    const tableViewport = node('table-viewport');
     const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
-    if (report) return { viewport: [innerWidth, innerHeight], seats, table, timer, actions, local, hand, exchange: exchange?.textContent };
+    if (report) return { viewport: [innerWidth, innerHeight, visibleHeight], scroll: [tableViewport.clientHeight, tableViewport.scrollHeight], seats, table, timer, actions, local, hand, exchange: exchange?.textContent };
     return seats.length === opponents.length && hand.length === cardCount && inside(timer) && inside(table) &&
       inside(actions) && inside(local) && Math.abs((local.left + local.right) / 2 - innerWidth / 2) <= 1 &&
       hand.every((card) => inside(card) && card.top >= actions.bottom && card.top >= table.bottom) &&
-      exchange && origin && target && origin.right < target.left && (!opponents.includes(actor) || acting) &&
+      tableViewport.scrollHeight <= tableViewport.clientHeight + 1 && window.scrollY === 0 &&
+      exchange && origin && target && (lang === 'he' ? target.right < origin.left : origin.right < target.left) &&
+      exchange.querySelector(`[data-testid="exchange-arrow-${lang === 'he' ? 'left' : 'right'}"]`) &&
+      (!opponents.includes(actor) || acting) && seats[0].bounds.x < local.x && seats.at(-1).bounds.right > local.right &&
       seats[0].bounds.top > seats[Math.floor(seats.length / 2)].bounds.top &&
       Math.abs(seats[0].bounds.top - seats.at(-1).bounds.top) < 5 &&
       seats.every(({ id, bounds, badges }, i) => id === opponents[i] && inside(bounds) && bounds.top >= timer.bottom &&
@@ -209,6 +214,20 @@ async function checkTableRing(page, expected) {
     assert.fail(`Table ring did not fit for ${JSON.stringify(expected)}. ${JSON.stringify(await page.evaluate(inspect, { ...expected, report: true }))}`);
   }
   return page.getByTestId('opponent-arc').locator(':scope > *').evaluateAll((seats) => seats.map((seat) => [seat.offsetLeft, seat.offsetTop]));
+}
+
+async function checkFanIndices(page, count) {
+  await page.waitForFunction((expected) => {
+    const cards = [...document.querySelectorAll('[data-testid="player-hand"] [role="button"]')].sort((a, b) => a.offsetLeft - b.offsetLeft);
+    return cards.length === expected && cards.every((card, i) => {
+      const indices = card.querySelector('[data-testid="card-indices"]');
+      return Number(getComputedStyle(card).zIndex) === i + 1 && indices?.children.length === 2 &&
+        [...indices.children].every((glyph) => {
+          const { x, y, width, height } = glyph.getBoundingClientRect();
+          return document.elementFromPoint(x + width / 2, y + height / 2)?.closest('[role="button"]') === card;
+        });
+    });
+  }, count);
 }
 
 function arrangePortraits(room, playerId, ranks) {
@@ -323,14 +342,19 @@ async function checkMobileResults(page, lang, count) {
   const rows = dialog.getByTestId('revealed-hand');
   await scroll.waitFor();
   assert.equal(await rows.locator('[data-testid^="card-portrait-"]').count(), 0);
-  await rows.getByText('🃏', { exact: true }).waitFor();
+  await checkResultDetails(page, lang, count === 4);
   assert.equal(await scroll.getAttribute('aria-label'), lang === 'he' ? 'הקלפים שנחשפו' : 'Revealed hands');
   assert.equal(await rows.count(), count);
   const headline = dialog.getByRole('heading');
   assert.equal(await headline.evaluate((node) => getComputedStyle(node).direction), lang === 'he' ? 'rtl' : 'ltr');
   const initialHeight = await scroll.evaluate((node) => node.clientHeight);
   const podium = dialog.getByTestId('round-podium');
-  await podium.locator('[translate="no"]').filter({ hasText: /^A$/ }).waitFor();
+  const back = await checkResultActions(page, lang);
+  if (count === 4) {
+    await back.click();
+    await dialog.waitFor({ state: 'detached' });
+    return;
+  }
   assert.equal(await summary.evaluate((node) => getComputedStyle(node).opacity), '0');
   await page.waitForFunction(() => {
     const region = document.querySelector('[data-testid="revealed-hands"]').getBoundingClientRect();
@@ -339,8 +363,6 @@ async function checkMobileResults(page, lang, count) {
       return bounds.top >= region.top && bounds.bottom <= region.bottom;
     }).length >= 2;
   });
-
-  const back = await checkResultActions(page, lang);
 
   await scroll.evaluate((node) => { node.scrollTop = 200; });
   try {
@@ -385,6 +407,29 @@ async function checkMobileResults(page, lang, count) {
   await dialog.waitFor({ state: 'detached' });
 }
 
+async function checkResultDetails(page, lang, allVisible) {
+  const dialog = page.getByRole('dialog');
+  await dialog.getByTestId('round-outcome').locator('[translate="no"]').filter({ hasText: /^A$/ }).waitFor();
+  const bonus = (await dialog.getByTestId('round-bonus').innerText()).replace(/[\u2066-\u2069]/g, '');
+  assert.equal(bonus, lang === 'he' ? 'תוספת 1 אסימון Lie Deye' : '+1 Lie Deye token');
+  const joker = dialog.getByTestId('mini-joker');
+  await joker.waitFor({ state: 'attached' });
+  assert.equal(await joker.evaluate((node) => getComputedStyle(node).backgroundColor), 'rgb(7, 84, 63)');
+  await joker.getByTestId('mini-joker-art').locator('img').evaluate((img) => img.decode());
+  await page.waitForFunction(({ rtl, allVisible }) => {
+    const list = document.querySelector('[data-testid="revealed-hands"]');
+    const bounds = list.getBoundingClientRect();
+    const rows = [...list.querySelectorAll('[data-testid="revealed-hand"]')];
+    return (!allVisible || rows.length === 4) && rows.every((row) => {
+      const rect = row.getBoundingClientRect();
+      const who = row.querySelector('[data-testid="revealed-player"]').getBoundingClientRect();
+      const cards = [...row.querySelector('[data-testid="revealed-cards"]').children].map((card) => card.getBoundingClientRect());
+      return (!allVisible || (rect.top >= bounds.top && rect.bottom <= bounds.bottom && rect.bottom <= visualViewport.height)) &&
+        cards.every((card) => (rtl ? card.right < who.left : card.left > who.right) && card.top >= rect.top + 4 && card.bottom <= rect.bottom - 4);
+    });
+  }, { rtl: lang === 'he', allVisible });
+}
+
 async function checkResultActions(page, lang) {
   const he = lang === 'he';
   const again = button(page, he ? 'משחק נוסף' : 'Play Again');
@@ -408,7 +453,7 @@ async function checkDesktopResults(page, minimumRows) {
       const bounds = row.getBoundingClientRect();
       return bounds.top >= viewport.top && bounds.bottom <= viewport.bottom;
     }).length;
-    return report ? { visible, list: viewport.toJSON(), window: [innerWidth, innerHeight] } : visible >= minimum;
+    return report ? { visible, list: viewport.toJSON(), window: [innerWidth, innerHeight] } : visible >= minimum && list.clientWidth >= 500;
   };
   try {
     await page.waitForFunction(layout, { minimum: minimumRows });
@@ -773,11 +818,13 @@ test('desktop and mobile card artwork fits hands, revealed offers and bilingual 
   assert.deepEqual(errors, []);
 });
 
-test('the clockwise arc and exchange cues fit four and eight seats in both languages', { timeout: 60000 }, async () => {
-  for (const count of [4, 8]) {
+test('clockwise seating, hand stacks and short portrait decisions fit in both languages', { timeout: 90000 }, async (t) => {
+  const mobileBrowser = process.env.JOKER_WEBKIT ? await webkit.launch() : browser;
+  if (mobileBrowser !== browser) t.after(() => mobileBrowser.close());
+  for (const count of [4, 6, 8]) {
     const desktop = await browser.newPage({ viewport: { width: 1280, height: 690 } });
-    const viewport = count === 8 ? { width: 375, height: 667 } : { width: 390, height: 700 };
-    const mobile = await browser.newPage({ viewport, isMobile: true, hasTouch: true });
+    const viewport = count === 4 ? { width: 390, height: 640 } : { width: 375, height: count === 6 ? 620 : 667 };
+    const mobile = await mobileBrowser.newPage({ viewport, isMobile: true, hasTouch: true });
     for (const [page, nickname] of [[desktop, `Arc Host ${count}`], [mobile, `Arc Guest ${count}`]]) {
       page.setDefaultTimeout(5000);
       await page.goto(url);
@@ -804,41 +851,93 @@ test('the clockwise arc and exchange cues fit four and eight seats in both langu
       const { holderId, activeId, actorId, hands } = room.game;
       const cue = phase === 'ask' ? (lang === 'he' ? 'בקשה' : 'Ask') : (lang === 'he' ? 'מסירה' : 'Pass');
       return Promise.all([[desktop, room.hostId], [mobile, guestId]].map(async ([page, id]) => {
-        const order = room.game.getStateFor(id).seats.map((seat) => seat.id);
+        const order = room.game.seats;
         const own = order.indexOf(id);
-        const opponents = [...order.slice(own + 1), ...order.slice(0, own)];
+        const opponents = Array.from({ length: count - 1 }, (_, offset) => order[(own + count - 1 - offset) % count]);
         const from = phase === 'ask' ? activeId : holderId;
         const to = phase === 'ask' ? holderId : activeId;
         await page.getByTestId(`exchange-${phase}`).getByText(cue, { exact: true }).waitFor();
         await page.getByTestId('seat-role-GIVER').getByText(lang === 'he' ? 'נותן' : 'GIVER', { exact: true }).waitFor();
         await page.getByTestId('seat-role-ASKER').getByText(lang === 'he' ? 'מבקש' : 'ASKER', { exact: true }).waitFor();
-        return checkTableRing(page, { opponents, phase, from, to, actor: actorId, cardCount: hands.get(id).length });
+        if (phase === 'ask' && id === actorId) assert.equal(opponents[0], holderId);
+        if (phase === 'ask' && id === holderId) assert.equal(opponents.at(-1), activeId);
+        return checkTableRing(page, { opponents, phase, from, to, actor: actorId, cardCount: hands.get(id).length, lang });
       }));
     };
+    const switchLanguage = async (from) => {
+      const label = from === 'he' ? 'החלפת שפה (אנגלית / עברית)' : 'Switch language (English / Hebrew)';
+      for (const page of [desktop, mobile]) await button(page, label).click();
+    };
 
+    arrangePortraits(room, room.hostId, ['A', 'K', 'Q', 'J', 'A']);
     const english = await check('ask', 'en');
+    assert.equal(await mobile.getByText('↻', { exact: true }).count(), 0);
+    await checkFanIndices(desktop, 5);
     await checkDesktopHand(desktop, 5, 104);
     await desktop.setViewportSize({ width: 1440, height: 860 });
     await checkDesktopHand(desktop, 5, 128);
     const wideEnglish = await check('ask', 'en');
-    for (const page of [desktop, mobile]) await button(page, 'Switch language (English / Hebrew)').click();
+    await switchLanguage('en');
     assert.deepEqual(await check('ask', 'he'), wideEnglish);
     await desktop.setViewportSize({ width: 1280, height: 690 });
     await desktop.waitForFunction(() => getComputedStyle(document.querySelector('[data-testid="player-hand"] [role="button"]')).width === '104px');
     assert.deepEqual(await check('ask', 'he'), english);
+    await checkFanIndices(desktop, 5);
 
     const rank = room.game.ranks[0];
     room.act(guestId, 'request_card', { rank });
     await check('pass', 'he');
     room.act(room.hostId, 'offer_card', { cardId: safeOffer(room.game).id, substituteRank: 'JOKER' });
+    await button(mobile, 'לוקח/ת!').waitFor();
+    await button(mobile, 'דוחה').waitFor();
+    await button(mobile, 'Lie Deye').waitFor();
+    await check('pass', 'he');
+    await switchLanguage('he');
+    await button(mobile, 'Take it').waitFor();
+    await button(mobile, 'Reject').waitFor();
+    await button(mobile, 'Lie Deye').waitFor();
+    await check('pass', 'en');
+    if (count <= 6) {
+      await button(mobile, 'Lie Deye').click();
+      const minimize = button(mobile, 'Minimize Lie Deye analysis');
+      await minimize.click();
+      await minimize.waitFor({ state: 'detached' });
+      await check('pass', 'en');
+    }
     room.act(guestId, 'player_decision', { accept: false });
     room.act(room.hostId, 'offer_card', { cardId: safeOffer(room.game).id });
-    await check('pass', 'he');
-    for (const page of [desktop, mobile]) await button(page, 'החלפת שפה (אנגלית / עברית)').click();
+    await button(mobile, 'Take 2nd').waitFor();
     await check('pass', 'en');
+    await switchLanguage('en');
+    await button(mobile, 'לקחת שני').waitFor();
+    await check('pass', 'he');
     room.act(guestId, 'player_decision', { accept: true, offerIndex: 0 });
-    await check('ask', 'en');
+    await check('ask', 'he');
     await checkDesktopHand(desktop, 4, 104);
+    if (count === 4) {
+      const order = room.game.seats;
+      advanceToHolder(room, order[(order.indexOf(room.hostId) + count - 1) % count]);
+      arrangePortraits(room, room.hostId, ['A', 'K', 'Q', 'J']);
+      await check('ask', 'he');
+      const prompt = await desktop.getByTestId('action-prompt').boundingBox();
+      const rankButton = await desktop.getByTestId('game-actions').getByRole('button').last().boundingBox();
+      const felt = await desktop.getByTestId('game-table').boundingBox();
+      const controls = await desktop.getByTestId('game-actions').boundingBox();
+      assert.ok(prompt.x >= rankButton.x + rankButton.width);
+      assert.equal(felt.width, controls.width);
+      assert.equal(felt.x, controls.x);
+      await checkFanIndices(desktop, 4);
+      for (const lang of ['he', 'en']) {
+        finishWithFourOfAKind(room);
+        await Promise.all([checkResultDetails(desktop, lang, true), checkResultDetails(mobile, lang, true)]);
+        if (lang === 'he') {
+          room.startGame(room.hostId, { rematch: true });
+          await desktop.getByRole('dialog').waitFor({ state: 'detached' });
+          await mobile.getByRole('dialog').waitFor({ state: 'detached' });
+          await switchLanguage('he');
+        }
+      }
+    }
     await Promise.all([desktop.close(), mobile.close()]);
   }
 });

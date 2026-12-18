@@ -4,7 +4,7 @@ import { useI18n } from '../../i18n';
 import { colors, fonts } from '../../theme';
 
 /** Shows each new message for a couple of seconds. Keyed by the event timestamp. */
-export default function GameToast({ message, eventKey }) {
+export default function GameToast({ message, eventKey, compact = false }) {
   const { textStyle } = useI18n();
   const [visible, setVisible] = useState(false);
 
@@ -16,7 +16,7 @@ export default function GameToast({ message, eventKey }) {
   }, [eventKey, message]);
 
   return (
-    <View pointerEvents="none" style={styles.slot}>
+    <View pointerEvents="none" style={[styles.slot, compact && styles.slotCompact]}>
       {visible && !!message && (
         <Text style={[styles.toast, textStyle]} numberOfLines={1} accessibilityLiveRegion="polite">
           {message}
@@ -28,6 +28,7 @@ export default function GameToast({ message, eventKey }) {
 
 const styles = StyleSheet.create({
   slot: { height: 24, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 14 },
+  slotCompact: { height: 18 },
   toast: {
     maxWidth: '100%',
     backgroundColor: colors.night,

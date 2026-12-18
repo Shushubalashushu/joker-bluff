@@ -6,6 +6,7 @@ import { colors, fonts, gradients } from '../../theme';
 import { useI18n } from '../../i18n';
 
 const SIZES = {
+  compact: { height: 35, font: 14, depth: 3, radius: 12, padX: 6 },
   sm: { height: 44, font: 16, depth: 4, radius: 14, padX: 14 },
   md: { height: 56, font: 20, depth: 5, radius: 18, padX: 18 },
   lg: { height: 72, font: 26, depth: 7, radius: 24, padX: 22 },

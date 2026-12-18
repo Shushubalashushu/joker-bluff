@@ -4,10 +4,10 @@ import CartoonButton from '../common/CartoonButton';
 import { useI18n } from '../../i18n';
 import { colors, gradients } from '../../theme';
 
-export default function OfferDecisionButtons({ offerCount, onDecide, busy, compact = false }) {
+export default function OfferDecisionButtons({ offerCount, onDecide, busy, compact = false, shortPortrait = false }) {
   const { t } = useI18n();
   const choosing = offerCount === 2;
-  const size = compact || choosing ? 'sm' : 'md';
+  const size = shortPortrait ? 'compact' : compact || choosing ? 'sm' : 'md';
   const reject = (
     <CartoonButton title={t(choosing ? 'action.rejectSecond' : 'action.reject')} size={size} gradient={gradients.danger}
       lipColor={colors.darkRed} icon={choosing ? null : <Text style={styles.icon}>✋</Text>}

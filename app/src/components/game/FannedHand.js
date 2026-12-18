@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated, {
   FadeIn,
@@ -21,6 +21,7 @@ export const OFFER_DRAG_THRESHOLD = 90; // px upward to "throw" a card onto the 
 const FLIP_MS = 220; // anti-spy flip: fast enough to feel instant, slow enough to read as a flip
 const TOUCH_MOVE_EVERY = 3; // forward every Nth touch-move sample to JS (UI-thread throttle)
 const LIFT_PX = 26;
+const SELECTED_LAYER = 20;
 // Real fingers drift a few px during a tap. A drag only starts after this much
 // movement, and a tap still counts up to TAP_MAX_DISTANCE (iPhone fix).
 const DRAG_MIN_DISTANCE = 14;
@@ -86,6 +87,7 @@ function HandCard({
   resetKey,
   shuffleNonce,
 }) {
+  const [hovered, setHovered] = useState(false);
   const { t, textStyle } = useI18n();
   const s = CARD_SIZES[size];
   const br = useSharedValue(rotate);
@@ -229,7 +231,9 @@ function HandCard({
         collapsable={false}
         entering={FadeIn}
         layout={SLOT_TRANSITION}
-        style={[styles.slot, { left, bottom, width: s.w, height: s.h, zIndex }, animatedStyle]}
+        style={[styles.slot, { left, bottom, width: s.w, height: s.h, zIndex: selected ? SELECTED_LAYER : canSelect && hovered ? SELECTED_LAYER - 1 : zIndex }, animatedStyle]}
+        onPointerEnter={(event) => { if (event.nativeEvent.pointerType === 'mouse') setHovered(true); }}
+        onPointerLeave={() => setHovered(false)}
         accessible
         accessibilityRole="button"
         accessibilityState={{ selected }}
@@ -298,7 +302,7 @@ export default function FannedHand({
   // The wider outer corners swing lower. Give them room, including their shadow.
   const fanInset = Math.ceil(s.w * Math.sin(Math.max(0, center) * 7 * Math.PI / 180) / 2) + 2;
   const height = desktop ? handHeight(s.h, n) + fanInset + (compact ? 2 : 18)
-    : compact ? handHeight(s.h, n, 0) : handHeight(s.h, 5);
+    : compact ? handHeight(s.h, n, canSelect ? LIFT_PX : 0) + fanInset : handHeight(s.h, 5);
   // Outer cards drop by center² * 5 px on the arc - anchor high enough that they
   // never slide under the home indicator / out of the safe area.
   const bottom = 4 + center * center * 5 + fanInset;
@@ -312,8 +316,6 @@ export default function FannedHand({
       {stable.map((card) => {
         const i = slotOf.get(card.id);
         const rel = i - center;
-        // Place the innermost card above its neighbours. Break ties to the right.
-        const slotZIndex = 2 * n - 2 * Math.abs(rel) + (rel > 0 ? 1 : 0);
         return (
           <HandCard
             key={card.id}
@@ -322,7 +324,7 @@ export default function FannedHand({
             left={(containerWidth - s.w) / 2 + rel * spread}
             bottom={bottom - rel * rel * 5}
             rotate={rel * 7}
-            zIndex={card.id === selectedId ? 2 * n + 1 : slotZIndex}
+            zIndex={i + 1}
             selected={card.id === selectedId}
             isNew={card.id === newCardId}
             concealed={concealed}
@@ -343,7 +345,7 @@ export default function FannedHand({
 }
 
 const styles = StyleSheet.create({
-  container: { width: '100%', justifyContent: 'flex-end' },
+  container: { width: '100%', justifyContent: 'flex-end', direction: 'ltr' },
   slot: { position: 'absolute' },
   face: { backfaceVisibility: 'hidden' },
   backFace: { position: 'absolute', top: 0, left: 0 },

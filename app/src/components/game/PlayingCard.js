@@ -53,11 +53,11 @@ function CardIndices({ rank, suit, s, mini }) {
 const COURT_FACE = [colors.white, colors.cream];
 const JOKER_FACE = ['#FFF8DD', '#CEF0BC'];
 
-function Portrait({ source, rank, s, borderWidth, topInset }) {
+function Portrait({ source, rank, s, borderWidth, topInset, mini = false }) {
   const width = Math.min(s.w - 2 * borderWidth, (s.h - 2 * borderWidth - topInset) * CARD_ARTWORK_ASPECT);
   return (
     <Image
-      testID={`card-portrait-${rank}`}
+      testID={mini ? 'mini-joker-art' : `card-portrait-${rank}`}
       source={source}
       defaultSource={source}
       fadeDuration={0}
@@ -83,9 +83,9 @@ function CardFace({ card, s, borderWidth }) {
   }
   if (joker) {
     return (
-      <LinearGradient colors={gradients.joker} style={[styles.fill, styles.center]}>
-        <Text {...noTranslateProps} style={{ fontSize: s.pip }} allowFontScaling={false}>🃏</Text>
-      </LinearGradient>
+      <View testID="mini-joker" style={[styles.fill, styles.miniJoker]}>
+        <Portrait source={CARD_ARTWORK.JOKER} rank="JOKER" s={s} borderWidth={borderWidth} topInset={0} mini />
+      </View>
     );
   }
   return (
@@ -107,6 +107,7 @@ function CardFace({ card, s, borderWidth }) {
 export default function PlayingCard({ card, faceDown = false, size = 'md', highlighted = false, style }) {
   const s = CARD_SIZES[size] || CARD_SIZES.md;
   const showBack = faceDown || !card;
+  const miniJoker = !showBack && card.rank === 'JOKER' && s.w < CARD_SIZES.sm.w;
   const borderWidth = s.w < 40 ? 2 : 3;
   return (
     <View
@@ -117,7 +118,7 @@ export default function PlayingCard({ card, faceDown = false, size = 'md', highl
           height: s.h,
           borderRadius: s.radius,
           borderWidth,
-          borderColor: highlighted ? colors.yellow : colors.night,
+          borderColor: miniJoker ? colors.gold : highlighted ? colors.yellow : colors.night,
         },
         highlighted && styles.glow,
         style,
@@ -141,7 +142,8 @@ const styles = StyleSheet.create({
   glow: { shadowColor: colors.yellow, shadowOpacity: 0.9, shadowRadius: 8, shadowOffset: { width: 0, height: 0 } },
   fill: { flex: 1 },
   center: { alignItems: 'center', justifyContent: 'center' },
-  corner: { position: 'absolute', top: 2, left: 3, flexDirection: 'row', alignItems: 'center', gap: 2 },
+  corner: { position: 'absolute', top: 2, left: 3, flexDirection: 'row', alignItems: 'center', gap: 2, direction: 'ltr' },
+  miniJoker: { backgroundColor: '#07543F' },
   miniIndices: { alignItems: 'center' },
   portrait: { position: 'absolute', bottom: 0, alignSelf: 'center' },
   rank: { fontFamily: fonts.bold, writingDirection: 'ltr' },

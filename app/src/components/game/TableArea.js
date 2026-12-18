@@ -61,8 +61,9 @@ function OfferSlot({ number, offer, forcedSlot, showFace, cardSize, width, avail
  * 3 face-down offer slots (slot 3 = forced, auto-accepted).
  * `concealed` (Anti-spy) also hides the holder's own offered faces.
  */
-export default function TableArea({ game, nameOf, myId, cardSize = 'md', width, concealed = false, compact = false, wide = false }) {
-  const { t, textStyle } = useI18n();
+export default function TableArea({ game, nameOf, myId, cardSize = 'md', width, concealed = false, compact = false, wide = false, shortDecision = false }) {
+  const { t, textStyle, isRTL } = useI18n();
+  const arrow = isRTL ? 'arrow-back' : 'arrow-forward';
   const asking = game.phase === PHASES.REQUEST;
   const from = asking ? game.activeId : game.holderId;
   const to = asking ? game.holderId : game.activeId;
@@ -75,60 +76,66 @@ export default function TableArea({ game, nameOf, myId, cardSize = 'md', width, 
   const feltPadding = compact ? 4 : FELT_PADDING;
   const cardWidth = (width - 2 * (FELT_BORDER + feltPadding + INNER_BORDER + INNER_PADDING + slotGap)) / game.maxOffers;
   const fittedSize = [cardSize, 'sm', 'xs'].find((size) => CARD_SIZES[size].w <= cardWidth) ?? 'xs';
-  const slotWidth = Math.max(CARD_SIZES[fittedSize].w, Math.min(cardWidth, CARD_SIZES.sm.w));
+  const slotWidth = shortDecision ? 37 : Math.max(CARD_SIZES[fittedSize].w, Math.min(cardWidth, CARD_SIZES.sm.w));
   const declarations = game.offers.filter(({ declaration }) => declaration);
-  const pairDeclarations = !wide && width >= 350 && declarations.length === 2;
+  const inline = wide || shortDecision;
+  const pairDeclarations = !wide && width >= 330 && declarations.length === 2;
   const declarationList = declarations.length > 0 && (
     <View style={[styles.declarations, pairDeclarations && styles.declarationPair]}>
       {declarations.map(({ number, declaration }) => (
-        <OfferDeclaration key={number} declaration={declaration} number={number} style={[styles.declaration, pairDeclarations && styles.declarationHalf]} />
+        <OfferDeclaration key={number} declaration={declaration} number={number} style={[styles.declaration, shortDecision && styles.declarationShort, pairDeclarations && styles.declarationHalf]} />
       ))}
     </View>
   );
 
   return (
     <LinearGradient colors={gradients.felt} start={{ x: 0.5, y: 0 }} end={{ x: 0.5, y: 1 }} style={[styles.felt, { padding: feltPadding }]}>
-      <View style={[styles.inner, compact && styles.innerCompact, wide && styles.innerWide]}>
-        <View style={wide ? styles.tableInfoWide : styles.tableInfo}>
-          <View style={[styles.heading, compact && styles.headingCompact]}>
-            <View
-              style={styles.tradeRow}
-              testID={asking ? 'exchange-ask' : 'exchange-pass'}
-              accessibilityLabel={t(asking ? 'table.a11yAsks' : 'table.a11yPasses', { from: nameOf(from), to: nameOf(to) })}
-            >
-              <Text testID={`exchange-from-${from}`} style={[styles.tradeName, { backgroundColor: SEAT_COLORS[fromRole] }, textStyle]} numberOfLines={1} ellipsizeMode="tail">{displayName(from)}</Text>
-              <Text style={[styles.directionLabel, textStyle]}>{t(asking ? 'table.ask' : 'table.pass')}</Text>
-              <Ionicons name="arrow-forward" size={16} color={colors.yellow} />
-              <Text testID={`exchange-to-${to}`} style={[styles.tradeName, { backgroundColor: SEAT_COLORS[toRole] }, textStyle]} numberOfLines={1} ellipsizeMode="tail">{displayName(to)}</Text>
+      <View style={[styles.inner, compact && styles.innerCompact]}>
+        <View style={[styles.tableBody, inline && styles.innerInline, shortDecision && styles.innerShortDecision]}>
+          <View style={inline ? styles.tableInfoInline : styles.tableInfo}>
+            <View style={[styles.heading, compact && styles.headingCompact]}>
+              <View
+                style={[styles.tradeRow, isRTL && styles.tradeRTL]}
+                testID={asking ? 'exchange-ask' : 'exchange-pass'}
+                accessibilityLabel={t(asking ? 'table.a11yAsks' : 'table.a11yPasses', { from: nameOf(from), to: nameOf(to) })}
+              >
+                <Text testID={`exchange-from-${from}`} style={[styles.tradeName, { backgroundColor: SEAT_COLORS[fromRole] }, textStyle]} numberOfLines={1} ellipsizeMode="tail">{displayName(from)}</Text>
+                <Ionicons testID={`exchange-arrow-${isRTL ? 'left' : 'right'}`} name={arrow} size={13} color={colors.yellow} />
+                <Text style={[styles.directionLabel, textStyle]}>{t(asking ? 'table.ask' : 'table.pass')}</Text>
+                <Ionicons name={arrow} size={13} color={colors.yellow} />
+                <Text testID={`exchange-to-${to}`} style={[styles.tradeName, { backgroundColor: SEAT_COLORS[toRole] }, textStyle]} numberOfLines={1} ellipsizeMode="tail">{displayName(to)}</Text>
+              </View>
+              {wide && (
+                <View style={styles.clockwise} accessibilityLabel={t('table.clockwise')}>
+                  <Text style={styles.turnArrow}>↻</Text>
+                  <Text style={[styles.directionLabel, textStyle]}>{t('table.clockwise')}</Text>
+                </View>
+              )}
+              {!!game.requestedRank && (
+                <Animated.View entering={FadeIn} key={`ask-${game.turn}`} style={styles.bubble}>
+                  <Text style={[styles.bubbleText, compact && { fontSize: 14 }, textStyle]}>
+                    {rich(t('table.gotAny'), { rank: <Text {...noTranslateProps} style={styles.bubbleRank}>{game.requestedRank}</Text> })}
+                  </Text>
+                </Animated.View>
+              )}
             </View>
-            <View style={styles.clockwise} accessibilityLabel={t('table.clockwise')}>
-              <Text style={styles.turnArrow}>↻</Text>
-              {wide && <Text style={[styles.directionLabel, textStyle]}>{t('table.clockwise')}</Text>}
-            </View>
-            {!!game.requestedRank && (
-              <Animated.View entering={FadeIn} key={`ask-${game.turn}`} style={styles.bubble}>
-                <Text style={[styles.bubbleText, compact && { fontSize: 14 }, textStyle]}>
-                  {rich(t('table.gotAny'), { rank: <Text {...noTranslateProps} style={styles.bubbleRank}>{game.requestedRank}</Text> })}
-                </Text>
-              </Animated.View>
-            )}
+            {wide && declarationList}
           </View>
-          {wide && declarationList}
-        </View>
 
-        <View style={[styles.slots, { gap: slotGap }]}>
-          {[1, 2, 3].map((n) => (
-            <OfferSlot
-              key={n}
-              number={n}
-              offer={game.offers[n - 1]}
-              forcedSlot={n === game.maxOffers}
-              showFace={isHolderView && !concealed}
-              cardSize={fittedSize}
-              width={slotWidth}
-              available={choosing && n <= 2}
-            />
-          ))}
+          <View style={[styles.slots, { gap: slotGap }]}>
+            {[1, 2, 3].map((n) => (
+              <OfferSlot
+                key={n}
+                number={n}
+                offer={game.offers[n - 1]}
+                forcedSlot={n === game.maxOffers}
+                showFace={isHolderView && !concealed}
+                cardSize={fittedSize}
+                width={slotWidth}
+                available={choosing && n <= 2}
+              />
+            ))}
+          </View>
         </View>
         {!wide && declarationList}
       </View>
@@ -157,13 +164,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
-  innerCompact: { paddingVertical: 4, gap: 5 },
-  innerWide: { flexDirection: 'row', justifyContent: 'center', gap: 16 },
+  innerCompact: { paddingVertical: 3, gap: 4 },
+  tableBody: { alignSelf: 'stretch', alignItems: 'center', gap: 4 },
+  innerInline: { flexDirection: 'row', justifyContent: 'center', gap: 16 },
+  innerShortDecision: { gap: 6 },
   tableInfo: { alignSelf: 'stretch' },
-  tableInfoWide: { flexBasis: '56%', flexShrink: 1, justifyContent: 'center', gap: 5 },
+  tableInfoInline: { flexBasis: '56%', flexShrink: 1, minWidth: 0, justifyContent: 'center', gap: 4 },
   heading: { alignSelf: 'stretch', alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8 },
   headingCompact: { gap: 5 },
   tradeRow: { flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '92%' },
+  tradeRTL: { flexDirection: 'row-reverse' },
   tradeName: {
     flexShrink: 1, minWidth: 0, maxWidth: 91, overflow: 'hidden',
     fontFamily: fonts.bold, color: colors.night, fontSize: 13, borderRadius: 6, paddingHorizontal: 5, paddingVertical: 2,
@@ -184,6 +194,7 @@ const styles = StyleSheet.create({
   declarations: { alignSelf: 'stretch', gap: 4 },
   declarationPair: { flexDirection: 'row' },
   declarationHalf: { flex: 1, minWidth: 0 },
+  declarationShort: { fontSize: 12, lineHeight: 14 },
   declaration: {
     alignSelf: 'stretch',
     borderRadius: 8,

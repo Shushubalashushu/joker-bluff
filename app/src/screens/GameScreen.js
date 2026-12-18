@@ -11,7 +11,7 @@ import LanguageToggle from '../components/LanguageToggle';
 import RulesHelp from '../components/RulesHelp';
 import TimerBar from '../components/game/TimerBar';
 import { SEAT_COLORS } from '../components/game/OpponentSeat';
-import TableRing from '../components/game/TableRing';
+import TableRing, { tableLayout } from '../components/game/TableRing';
 import ActionPanel from '../components/game/ActionPanel';
 import FannedHand from '../components/game/FannedHand';
 import IsolationOverlay, { DimLayer } from '../components/game/IsolationOverlay';
@@ -318,7 +318,10 @@ export default function GameScreen() {
 
   const isolated = game.isolated; // server says I'm not part of this transaction
   const canOffer = !finished && isHolder && game.phase === PHASES.OFFER && !busy;
-  const wide = r.availW >= 760;
+  const layout = tableLayout(r.availW, game.seats.length - 1);
+  const { wide, feltWidth } = layout;
+  const compactPortrait = !wide && r.availH < 700;
+  const isDecision = game.phase === PHASES.DECISION;
   const short = r.availH < 760;
   const me = playersById[playerId];
   const mySeat = game.seats.find((s) => s.id === playerId);
@@ -327,7 +330,7 @@ export default function GameScreen() {
   const choosing = myRole === 'ASKER' && game.phase === PHASES.DECISION && game.offers.length === 2;
   const newCardId = game.lastTransfer && game.lastTransfer.turn === game.turn - 1 ? game.lastTransfer.cardId : null;
   const tight = r.compact || (game.seats.length >= 6 && !r.tall);
-  const compactChoice = choosing && (tight || (short && !wide));
+  const compactChoice = (isDecision && myRole === 'ASKER' && compactPortrait) || (choosing && tight);
   const showLieDeye = lieDeyeOpen && !!game.lieDeye && game.phase === PHASES.DECISION;
 
   const timerLabel = finished
@@ -338,8 +341,110 @@ export default function GameScreen() {
     ? t('timer.offering', { name: nameOf(game.holderId) })
     : t('timer.deciding', { name: nameOf(game.activeId) });
 
+  const table = (
+    <View style={[styles.tableStage, short && styles.tableStageShort]}>
+      <TableRing
+        game={game}
+        myId={playerId}
+        playerOf={(id) => playersById[id] ?? knownPlayers[id]}
+        nameOf={nameOf}
+        layout={layout}
+        short={short}
+        tight={tight}
+        compactPortrait={compactPortrait}
+        concealed={concealed}
+        cardSize={compactChoice ? 'xs' : choosing ? 'sm' : r.tableCard}
+      />
+    </View>
+  );
+
+  const lowerBoard = (
+    <View pointerEvents="box-none" style={{ gap: tight ? 4 : 8 }}>
+      {!finished && (
+        <ActionPanel
+          game={game}
+          myId={playerId}
+          nameOf={nameOf}
+          selectedCardId={selectedCardId}
+          busy={busy}
+          onRequest={onRequest}
+          onOffer={onOffer}
+          choosingSubstitute={choosingSubstitute}
+          substituteRank={substituteRank}
+          onToggleSubstitute={() => setSubstitute(choosingSubstitute ? null : { moveKey, rank: null })}
+          onPickSubstitute={(rank) => setSubstitute({ moveKey, rank })}
+          onDecide={onDecide}
+          onLieDeye={onLieDeye}
+          onOpenLieDeye={() => setLieDeyeOpen(true)}
+          compact={tight || choosing}
+          wideWidth={wide ? feltWidth : undefined}
+          shortPortrait={compactPortrait}
+        />
+      )}
+
+      {/* My seat + hand tools + fanned hand */}
+      <View pointerEvents="box-none" style={styles.handArea}>
+        <View pointerEvents="box-none" style={[styles.meRow, wide && styles.meRowWide]}>
+          <View style={styles.meInfo} testID="local-seat">
+            <Avatar avatarId={me?.avatarId ?? 0} size={26} ring={roleColor ?? colors.night} />
+            <Text style={[styles.meName, textStyle]}>{t('common.you')}</Text>
+            {!!myRole && (
+              <View testID={`seat-role-${myRole}`} style={[styles.meRole, { backgroundColor: roleColor }]}>
+                <Text style={[styles.meRoleText, styles.roleInk, textStyle]}>{t(`role.${myRole}`)}</Text>
+              </View>
+            )}
+            {isolated && (
+              <View style={styles.meMuted}>
+                <Ionicons name="volume-mute" size={12} color={colors.white} />
+                <Text style={[styles.meRoleText, textStyle]}>{t('role.muted')}</Text>
+              </View>
+            )}
+            {!!mySeat && (
+              <View style={styles.meTokens}>
+                <Text style={styles.meTokensText}>👁️ {mySeat.tokens}</Text>
+              </View>
+            )}
+          </View>
+          <View style={styles.hideTool}>
+            <ToolButton
+              icon={concealed ? 'eye-off' : 'eye'}
+              label={wide ? t(concealed ? 'tools.hidden' : 'tools.hide') : null}
+              active={concealed}
+              onPress={onToggleConceal}
+              accessibilityLabel={t(concealed ? 'tools.a11yShow' : 'tools.a11yHide')}
+            />
+          </View>
+          {!finished && (
+            <View style={styles.shuffleTool}>
+              <ToolButton icon="shuffle" label={wide ? t('tools.shuffle') : null} onPress={onShuffle} accessibilityLabel={t('tools.a11yShuffle')} />
+            </View>
+          )}
+        </View>
+        <FannedHand
+          cards={displayHand}
+          shuffleNonce={shuffleNonce}
+          selectedId={selectedCardId}
+          onSelect={onSelect}
+          onDragStart={onDragStart}
+          canSelect={canOffer}
+          canDrag={canOffer && !needsSubstituteRank}
+          onDragOffer={onOffer}
+          onTouchSample={recording ? onTouchSample : undefined}
+          onCardPress={recording ? onCardPress : undefined}
+          newCardId={newCardId}
+          concealed={concealed}
+          resetKey={`${moveKey}:${resetNonce}`}
+          size={r.desktopHandCard ?? (compactPortrait && r.availH >= 620 ? 'md' : tight ? 'sm' : r.handCard)}
+          width={r.availW}
+          compact={compactPortrait || compactChoice || (short && wide)}
+        />
+        <DimLayer active={isolated} style={styles.handDim} />
+      </View>
+    </View>
+  );
+
   return (
-    <View style={styles.root}>
+    <View style={[styles.root, Platform.OS === 'web' && !wide && { maxHeight: r.height }]}>
       <PlayfulBackground colors={gradients.game} decorations={false} />
       {/* ISOLATION MODE: dims the whole backdrop for players outside the transaction */}
       <IsolationOverlay active={isolated} />
@@ -353,17 +458,17 @@ export default function GameScreen() {
         importantForAccessibility={showLieDeye ? 'no-hide-descendants' : 'auto'}
       >
         {/* Header: Leave (everyone) · room chip · End (host) · space for the audio toggle */}
-        <View style={styles.header}>
+        <View style={[styles.header, compactPortrait && styles.headerCompact]}>
           <Pressable
             onPress={confirmLeave}
-            style={styles.iconBtn}
+            style={[styles.iconBtn, compactPortrait && styles.iconBtnCompact]}
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel={t('game.a11yLeave')}
           >
             <Ionicons name="exit-outline" size={22} color={colors.night} />
           </Pressable>
-          <View style={styles.headerChip}>
+          <View style={[styles.headerChip, compactPortrait && styles.headerChipCompact]}>
             <Text {...noTranslateProps} style={styles.headerChipText} numberOfLines={1} adjustsFontSizeToFit>{room.code}</Text>
             <Text style={[styles.headerChipText, styles.headerDetails, textStyle]}>
               {t('game.headerDetails', { turn: game.turn, cards: game.deckSize })}
@@ -385,7 +490,7 @@ export default function GameScreen() {
           <View style={{ width: AUDIO_TOGGLE_SIZE }} />
         </View>
 
-        <View style={[styles.timer, { marginTop: tight ? 6 : 10 }]}>
+        <View style={[styles.timer, { marginTop: compactPortrait ? 2 : tight ? 6 : 10 }]}>
           <View style={styles.timerClock}>
             <TimerBar
               deadline={game.deadline}
@@ -396,109 +501,22 @@ export default function GameScreen() {
               compact={tight}
             />
           </View>
-          {!finished && !showLieDeye && <RulesHelp live />}
+          {!finished && !showLieDeye && <RulesHelp live compact={compactPortrait} />}
         </View>
 
-        <GameToast message={toast?.error ? `⚠️ ${tError(toast.error)}` : describeEvent(toast?.event, nameOf, playerId, t)} eventKey={toast?.key} />
+        <GameToast message={toast?.error ? `⚠️ ${tError(toast.error)}` : describeEvent(toast?.event, nameOf, playerId, t)} eventKey={toast?.key} compact={compactPortrait} />
 
-        <ScrollView {...verticalScrollProps} style={styles.board} contentContainerStyle={styles.boardContent} showsVerticalScrollIndicator={false}>
-          <View style={[styles.tableStage, short && wide && styles.tableStageShort]}>
-            <TableRing
-              game={game}
-              myId={playerId}
-              playerOf={(id) => playersById[id] ?? knownPlayers[id]}
-              nameOf={nameOf}
-              viewportWidth={r.availW}
-              short={short}
-              tight={tight}
-              choosing={choosing}
-              concealed={concealed}
-              cardSize={compactChoice ? 'xs' : choosing ? 'sm' : r.tableCard}
-            />
-          </View>
-
-          <View pointerEvents="box-none" style={[styles.bottom, { gap: tight ? 4 : 8 }]}>
-            {!finished && (
-              <ActionPanel
-                game={game}
-                myId={playerId}
-                nameOf={nameOf}
-                selectedCardId={selectedCardId}
-                busy={busy}
-                onRequest={onRequest}
-                onOffer={onOffer}
-                choosingSubstitute={choosingSubstitute}
-                substituteRank={substituteRank}
-                onToggleSubstitute={() => setSubstitute(choosingSubstitute ? null : { moveKey, rank: null })}
-                onPickSubstitute={(rank) => setSubstitute({ moveKey, rank })}
-                onDecide={onDecide}
-                onLieDeye={onLieDeye}
-                onOpenLieDeye={() => setLieDeyeOpen(true)}
-                compact={tight || choosing}
-                wide={wide}
-              />
-            )}
-
-            {/* My seat + hand tools + fanned hand */}
-            <View pointerEvents="box-none" style={styles.handArea}>
-              <View pointerEvents="box-none" style={styles.meRow}>
-                <View style={styles.meInfo} testID="local-seat">
-                  <Avatar avatarId={me?.avatarId ?? 0} size={26} ring={roleColor ?? colors.night} />
-                  <Text style={[styles.meName, textStyle]}>{t('common.you')}</Text>
-                  {!!myRole && (
-                    <View testID={`seat-role-${myRole}`} style={[styles.meRole, { backgroundColor: roleColor }]}>
-                      <Text style={[styles.meRoleText, styles.roleInk, textStyle]}>{t(`role.${myRole}`)}</Text>
-                    </View>
-                  )}
-                  {isolated && (
-                    <View style={styles.meMuted}>
-                      <Ionicons name="volume-mute" size={12} color={colors.white} />
-                      <Text style={[styles.meRoleText, textStyle]}>{t('role.muted')}</Text>
-                    </View>
-                  )}
-                  {!!mySeat && (
-                    <View style={styles.meTokens}>
-                      <Text style={styles.meTokensText}>👁️ {mySeat.tokens}</Text>
-                    </View>
-                  )}
-                </View>
-                <View style={styles.hideTool}>
-                  <ToolButton
-                    icon={concealed ? 'eye-off' : 'eye'}
-                    label={wide ? t(concealed ? 'tools.hidden' : 'tools.hide') : null}
-                    active={concealed}
-                    onPress={onToggleConceal}
-                    accessibilityLabel={t(concealed ? 'tools.a11yShow' : 'tools.a11yHide')}
-                  />
-                </View>
-                {!finished && (
-                  <View style={styles.shuffleTool}>
-                    <ToolButton icon="shuffle" label={wide ? t('tools.shuffle') : null} onPress={onShuffle} accessibilityLabel={t('tools.a11yShuffle')} />
-                  </View>
-                )}
-              </View>
-              <FannedHand
-                cards={displayHand}
-                shuffleNonce={shuffleNonce}
-                selectedId={selectedCardId}
-                onSelect={onSelect}
-                onDragStart={onDragStart}
-                canSelect={canOffer}
-                canDrag={canOffer && !needsSubstituteRank}
-                onDragOffer={onOffer}
-                onTouchSample={recording ? onTouchSample : undefined}
-                onCardPress={recording ? onCardPress : undefined}
-                newCardId={newCardId}
-                concealed={concealed}
-                resetKey={`${moveKey}:${resetNonce}`}
-                size={r.desktopHandCard ?? (tight || compactChoice ? 'sm' : r.handCard)}
-                width={r.availW}
-                compact={compactChoice || (short && wide)}
-              />
-              <DimLayer active={isolated} style={styles.handDim} />
-            </View>
-          </View>
+        <ScrollView
+          {...verticalScrollProps}
+          testID="table-viewport"
+          style={styles.board}
+          contentContainerStyle={styles.boardContent}
+          showsVerticalScrollIndicator={false}
+        >
+          {table}
+          {wide && lowerBoard}
         </ScrollView>
+        {!wide && lowerBoard}
       </SafeAreaView>
 
       <LieDeyeOverlay
@@ -517,7 +535,6 @@ export default function GameScreen() {
         key={matchId}
         visible={finished}
         result={game.result}
-        lastTransfer={game.lastTransfer}
         economy={room.lieDeye}
         players={game.seats.map(({ id }) => playersById[id] ?? { id, ...knownPlayers[id] })}
         seats={game.seats}
@@ -537,6 +554,8 @@ const styles = StyleSheet.create({
   loading: { alignItems: 'center', justifyContent: 'center' },
   loadingText: { fontFamily: fonts.bold, fontSize: 26, color: colors.white },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingHorizontal: 14, paddingTop: 4 },
+  headerCompact: { paddingTop: 2, gap: 6, minHeight: 56 },
+  iconBtnCompact: { width: 40, height: 40 },
   iconBtn: {
     width: AUDIO_TOGGLE_SIZE,
     height: AUDIO_TOGGLE_SIZE,
@@ -556,6 +575,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 5,
     paddingVertical: 6,
   },
+  headerChipCompact: { paddingVertical: 3 },
   headerChipText: { fontFamily: fonts.bold, color: colors.white, fontSize: 13, textAlign: 'center' },
   headerDetails: { fontSize: 11 },
   endBtn: {
@@ -573,13 +593,13 @@ const styles = StyleSheet.create({
   endText: { fontFamily: fonts.bold, color: colors.white, fontSize: 13 },
   timer: { paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 8 },
   timerClock: { flex: 1, minWidth: 0 },
-  board: { flex: 1, marginTop: 2 },
+  board: { flex: 1, minHeight: 0, marginTop: 2 },
   boardContent: { flexGrow: 1 },
   tableStage: { flexGrow: 1, flexShrink: 0, alignItems: 'center', justifyContent: 'center', paddingTop: 2, paddingBottom: 6 },
   tableStageShort: { paddingTop: 0, paddingBottom: 4 },
-  bottom: {},
   handArea: { position: 'relative', paddingHorizontal: 12 },
   meRow: { height: 30, alignItems: 'center', justifyContent: 'center', zIndex: 1 },
+  meRowWide: { width: '100%', maxWidth: 650, alignSelf: 'center' },
   meInfo: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 1, minWidth: 0 },
   meName: { fontFamily: fonts.bold, color: colors.white, fontSize: 14 },
   meRole: { borderRadius: 8, borderWidth: 2, borderColor: colors.night, paddingHorizontal: 6, paddingVertical: 1 },

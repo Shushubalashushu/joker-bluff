@@ -16,7 +16,7 @@ const SECTIONS = [
   { title: 'traits', lines: ['courage', 'psychology', 'strategy', 'teamwork'], labels: true },
 ];
 
-export default function RulesHelp({ live = false }) {
+export default function RulesHelp({ live = false, compact = false }) {
   const { t, alignStart } = useI18n();
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
@@ -31,7 +31,8 @@ export default function RulesHelp({ live = false }) {
           Keyboard.dismiss();
           setOpen(true);
         }}
-        style={({ pressed }) => [styles.button, pressed && styles.pressed]}
+        hitSlop={compact ? 5 : 0}
+        style={({ pressed }) => [styles.button, compact && styles.buttonCompact, pressed && styles.pressed]}
       >
         <Text style={styles.question}>?</Text>
       </Pressable>
@@ -77,6 +78,7 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center', ...cartoonShadow,
   },
   question: { fontFamily: fonts.bold, fontSize: 25, color: colors.night },
+  buttonCompact: { width: 34, height: 34 },
   pressed: { opacity: 0.8 },
   backdrop: { ...viewport, padding: 14, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.overlay },
   sheet: {
