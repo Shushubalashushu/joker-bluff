@@ -1,9 +1,9 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useI18n } from '../../i18n';
 import { colors, fonts, gradients } from '../../theme';
 import { noTranslateProps } from '../../utils/webTranslation';
+import { CARD_ARTWORK, CARD_ARTWORK_ASPECT } from './cardArtwork';
 
 export const CARD_SIZES = {
   xs: { w: 30, h: 42, rank: 12, pip: 14, radius: 6 },
@@ -37,37 +37,65 @@ function CardBack({ s }) {
   );
 }
 
-function JokerFace({ s }) {
-  const { t, textStyle } = useI18n();
+function CardIndices({ rank, suit, s, mini }) {
   return (
-    <LinearGradient colors={gradients.joker} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.fill, styles.center]}>
-      <Text style={{ fontSize: s.pip }} allowFontScaling={false}>
-        🃏
+    <View testID="card-indices" style={mini ? styles.miniIndices : styles.corner}>
+      <Text {...noTranslateProps} style={[styles.rank, { fontSize: s.rank, lineHeight: s.rank + 2, color: suit.color }]} allowFontScaling={false}>
+        {rank}
       </Text>
-      {s.w >= 42 && (
-        <Text {...noTranslateProps} style={[styles.jokerText, { fontSize: s.rank * 0.6 }, textStyle]} allowFontScaling={false}>
-          {t('hand.joker')}
-        </Text>
-      )}
-    </LinearGradient>
+      <Text {...noTranslateProps} style={[styles.symbol, { fontSize: mini ? s.pip : s.rank * 0.72, lineHeight: s.rank + 2, color: suit.color }]} allowFontScaling={false}>
+        {suit.glyph}
+      </Text>
+    </View>
   );
 }
 
-function RankFace({ card, s }) {
-  const suit = SUIT[card.suit] || SUIT.spades;
+const COURT_FACE = [colors.white, colors.cream];
+const JOKER_FACE = ['#FFF8DD', '#CEF0BC'];
+
+function Portrait({ source, rank, s, borderWidth, topInset }) {
+  const width = Math.min(s.w - 2 * borderWidth, (s.h - 2 * borderWidth - topInset) * CARD_ARTWORK_ASPECT);
   return (
-    <View style={[styles.fill, styles.face]}>
-      <View style={styles.corner}>
-        <Text {...noTranslateProps} style={[styles.rank, { fontSize: s.rank, color: suit.color }]} allowFontScaling={false}>
-          {card.rank}
-        </Text>
-        <Text style={{ fontSize: s.rank * 0.75, color: suit.color, marginTop: -4 }} allowFontScaling={false}>
+    <Image
+      testID={`card-portrait-${rank}`}
+      source={source}
+      defaultSource={source}
+      fadeDuration={0}
+      resizeMode="contain"
+      accessible={false}
+      style={[styles.portrait, { width, height: width / CARD_ARTWORK_ASPECT }]}
+    />
+  );
+}
+
+function CardFace({ card, s, borderWidth }) {
+  const mini = s.w < CARD_SIZES.sm.w;
+  const joker = card.rank === 'JOKER';
+  const suit = SUIT[card.suit] || SUIT.spades;
+  const source = mini ? null : CARD_ARTWORK[card.rank];
+  if (source) {
+    return (
+      <LinearGradient colors={joker ? JOKER_FACE : COURT_FACE} style={styles.fill}>
+        <Portrait source={source} rank={card.rank} s={s} borderWidth={borderWidth} topInset={joker ? 0 : s.rank + 5} />
+        {!joker && <CardIndices rank={card.rank} suit={suit} s={s} />}
+      </LinearGradient>
+    );
+  }
+  if (joker) {
+    return (
+      <LinearGradient colors={gradients.joker} style={[styles.fill, styles.center]}>
+        <Text {...noTranslateProps} style={{ fontSize: s.pip }} allowFontScaling={false}>🃏</Text>
+      </LinearGradient>
+    );
+  }
+  return (
+    <View style={[styles.fill, styles.center, !mini && { paddingTop: s.rank + 4 }]}>
+      <CardIndices rank={card.rank} suit={suit} s={s} mini={mini} />
+      {!mini && (
+        <Text {...noTranslateProps} style={{ fontSize: s.pip, color: suit.color }} allowFontScaling={false}>
           {suit.glyph}
         </Text>
-      </View>
-      <Text style={[styles.pip, { fontSize: s.pip, color: suit.color }]} allowFontScaling={false}>
-        {suit.glyph}
-      </Text>
+      )}
     </View>
   );
 }
@@ -79,6 +107,7 @@ function RankFace({ card, s }) {
 export default function PlayingCard({ card, faceDown = false, size = 'md', highlighted = false, style }) {
   const s = CARD_SIZES[size] || CARD_SIZES.md;
   const showBack = faceDown || !card;
+  const borderWidth = s.w < 40 ? 2 : 3;
   return (
     <View
       style={[
@@ -87,14 +116,14 @@ export default function PlayingCard({ card, faceDown = false, size = 'md', highl
           width: s.w,
           height: s.h,
           borderRadius: s.radius,
-          borderWidth: s.w < 40 ? 2 : 3,
+          borderWidth,
           borderColor: highlighted ? colors.yellow : colors.night,
         },
         highlighted && styles.glow,
         style,
       ]}
     >
-      {showBack ? <CardBack s={s} /> : card.rank === 'JOKER' ? <JokerFace s={s} /> : <RankFace card={card} s={s} />}
+      {showBack ? <CardBack s={s} /> : <CardFace card={card} s={s} borderWidth={borderWidth} />}
     </View>
   );
 }
@@ -112,10 +141,11 @@ const styles = StyleSheet.create({
   glow: { shadowColor: colors.yellow, shadowOpacity: 0.9, shadowRadius: 8, shadowOffset: { width: 0, height: 0 } },
   fill: { flex: 1 },
   center: { alignItems: 'center', justifyContent: 'center' },
-  face: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white },
-  corner: { position: 'absolute', top: 3, left: 5, alignItems: 'center' },
+  corner: { position: 'absolute', top: 2, left: 3, flexDirection: 'row', alignItems: 'center', gap: 2 },
+  miniIndices: { alignItems: 'center' },
+  portrait: { position: 'absolute', bottom: 0, alignSelf: 'center' },
   rank: { fontFamily: fonts.bold, writingDirection: 'ltr' },
-  pip: { marginTop: 8 },
+  symbol: { writingDirection: 'ltr' },
   backInner: {
     flex: 1,
     margin: 4,
@@ -125,5 +155,4 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   backLogo: { fontFamily: fonts.bold, color: colors.white },
-  jokerText: { fontFamily: fonts.bold, color: colors.night, marginTop: 2 },
 });

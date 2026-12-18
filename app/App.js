@@ -1,6 +1,7 @@
 import React from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import { useAssets } from 'expo-asset';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
@@ -15,6 +16,7 @@ import WaitingRoomScreen from './src/screens/WaitingRoomScreen';
 import GameScreen from './src/screens/GameScreen';
 import AudioToggle from './src/components/AudioToggle';
 import ConnectionBanner from './src/components/ConnectionBanner';
+import { CARD_ARTWORK_ASSETS } from './src/components/game/cardArtwork';
 import { colors } from './src/theme';
 import { viewport } from './src/theme/layout';
 
@@ -41,8 +43,9 @@ function Router() {
 
 export default function App() {
   const [fontsLoaded, fontError] = useFonts({ Fredoka_500Medium, Fredoka_600SemiBold, Fredoka_700Bold });
+  const [cardArtwork, artworkError] = useAssets(CARD_ARTWORK_ASSETS);
 
-  if (!fontsLoaded && !fontError) {
+  if ((!fontsLoaded && !fontError) || (!cardArtwork && !artworkError)) {
     return (
       <View style={[styles.fill, styles.splash]}>
         <ActivityIndicator color={colors.yellow} size="large" />

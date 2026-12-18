@@ -171,6 +171,54 @@ async function checkDesktopHand(page, count, width) {
   }
 }
 
+function arrangePortraits(room, playerId, ranks) {
+  const { hands } = room.game;
+  const hand = hands.get(playerId);
+  for (const [slot, rank] of ranks.entries()) {
+    if (hand[slot].rank === rank) continue;
+    const source = [hand, ...[...hands.values()].filter((cards) => cards !== hand)].find((cards) =>
+      cards.some((card, index) => card.rank === rank && (cards !== hand || index > slot)));
+    const index = source.findIndex((card, i) => card.rank === rank && (source !== hand || i > slot));
+    [hand[slot], source[index]] = [source[index], hand[slot]];
+  }
+  room.broadcast();
+}
+
+async function checkPortraits(scope, ranks) {
+  for (const rank of ranks) {
+    const portrait = scope.getByTestId(`card-portrait-${rank}`);
+    await portrait.waitFor();
+    await portrait.locator('img').evaluate((img) => img.decode());
+    const geometry = await portrait.evaluate((node) => {
+      const face = node.parentElement;
+      const indices = face.querySelector('[data-testid="card-indices"]');
+      return {
+        bottom: node.offsetTop + node.offsetHeight,
+        height: face.clientHeight,
+        top: node.offsetTop,
+        indicesBottom: indices ? indices.offsetTop + indices.offsetHeight : 0,
+        protectedText: [...(indices?.querySelectorAll('[translate="no"].notranslate') ?? [])].map((text) => text.textContent),
+      };
+    });
+    assert.ok(Math.abs(geometry.height - geometry.bottom) <= 1, `${rank} portrait should sit at the bottom edge`);
+    assert.ok(geometry.top >= geometry.indicesBottom, `${rank} portrait must clear the indices`);
+    if (rank !== 'JOKER') {
+      assert.equal(geometry.protectedText[0], rank);
+      assert.match(geometry.protectedText[1], /^[♠♥♦♣]$/);
+    }
+  }
+}
+
+async function checkRevealedPortrait(page, opponent, room, rank) {
+  const { activeId, holderId, hands } = room.game;
+  room.act(activeId, 'request_card', { rank: 'A' });
+  room.act(holderId, 'offer_card', { cardId: hands.get(holderId).find((card) => card.rank === rank).id });
+  await checkPortraits(page.getByTestId('game-table'), [rank]);
+  await opponent.getByTestId('game-table').getByText('JB', { exact: true }).waitFor();
+  assert.equal(await opponent.getByTestId('game-table').getByTestId(`card-portrait-${rank}`).count(), 0);
+  room.act(activeId, 'player_decision', { accept: true });
+}
+
 function finishWithFourOfAKind(room) {
   const { activeId, holderId, hands, ranks } = room.game;
   const quad = ranks[0];
@@ -195,6 +243,8 @@ async function checkMobileResults(page, lang, count) {
   const summary = dialog.getByTestId('round-summary');
   const rows = dialog.getByTestId('revealed-hand');
   await scroll.waitFor();
+  assert.equal(await rows.locator('[data-testid^="card-portrait-"]').count(), 0);
+  await rows.getByText('🃏', { exact: true }).waitFor();
   assert.equal(await scroll.getAttribute('aria-label'), lang === 'he' ? 'הקלפים שנחשפו' : 'Revealed hands');
   assert.equal(await rows.count(), count);
   const headline = dialog.getByRole('heading');
@@ -522,7 +572,7 @@ test('desktop and mobile players can moderate lobbies, declare substitutes, and 
   assert.deepEqual(errors, []);
 });
 
-test('desktop fan clears the controls and mobile results show complete hands in English and Hebrew', { timeout: 45000 }, async () => {
+test('desktop and mobile card artwork fits hands, revealed offers and bilingual results', { timeout: 45000 }, async () => {
   const errors = [];
   const mobile = await browser.newPage({ viewport: { width: 375, height: 610 }, isMobile: true, hasTouch: true });
   const desktop = await browser.newPage({ viewport: { width: 1440, height: 860 } });
@@ -548,16 +598,25 @@ test('desktop fan clears the controls and mobile results show complete hands in 
   await countdown(desktop).waitFor();
 
   advanceToHolder(layoutRoom, layoutRoom.hostId);
+  const desktopId = layoutRoom.game.activeId;
+  const desktopHand = desktop.getByTestId('player-hand');
+  const mobileHand = mobile.getByTestId('player-hand');
+  const portraitRanks = ['J', 'Q', 'K', 'JOKER'];
+  arrangePortraits(layoutRoom, desktopId, portraitRanks);
   await checkDesktopHand(desktop, 4, 128);
+  await checkPortraits(desktopHand, portraitRanks);
   await desktop.setViewportSize({ width: 1280, height: 690 });
   await checkDesktopHand(desktop, 4, 104);
   const mobileCard = mobile.getByTestId('player-hand').getByRole('button').first();
   assert.equal(await mobileCard.evaluate((card) => getComputedStyle(card).width), '42px');
 
-  const desktopId = layoutRoom.game.activeId;
-  advanceToHolder(layoutRoom, desktopId);
+  arrangePortraits(layoutRoom, layoutRoom.hostId, [...portraitRanks, 'A']);
+  await checkPortraits(mobileHand, portraitRanks);
+  await checkRevealedPortrait(mobile, desktop, layoutRoom, 'J');
+  arrangePortraits(layoutRoom, desktopId, [...portraitRanks, 'A']);
   layoutRoom.act(layoutRoom.game.activeId, 'request_card', { rank: 'A' });
   await checkDesktopHand(desktop, 5, 104);
+  await checkPortraits(desktopHand, portraitRanks);
   await desktop.setViewportSize({ width: 1440, height: 860 });
   await selectOfferCard(desktop, layoutRoom, 'en');
   await checkDesktopHand(desktop, 5, 128);
@@ -567,12 +626,22 @@ test('desktop fan clears the controls and mobile results show complete hands in 
   assert.equal(await desktop.getByTestId('round-summary').count(), 0);
   await checkMobileResults(mobile, 'en', 4);
   await button(mobile, 'Add Bot').waitFor();
-  await mobile.waitForFunction(() => document.querySelectorAll('[aria-label="Switch language (English / Hebrew)"]').length === 1);
-  await button(mobile, 'Switch language (English / Hebrew)').tap();
-  await mobile.waitForFunction(() => document.documentElement.lang === 'he');
+  for (const page of [mobile, desktop]) {
+    await page.waitForFunction(() => document.querySelectorAll('[aria-label="Switch language (English / Hebrew)"]').length === 1);
+    await button(page, 'Switch language (English / Hebrew)').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'he');
+  }
   while (layoutRoom.players.length < 8) layoutRoom.addBot(layoutRoom.hostId);
   layoutRoom.startGame(layoutRoom.hostId);
   await countdown(mobile).waitFor();
+  advanceToHolder(layoutRoom, layoutRoom.hostId);
+  arrangePortraits(layoutRoom, desktopId, portraitRanks);
+  await checkPortraits(desktopHand, portraitRanks);
+  arrangePortraits(layoutRoom, layoutRoom.hostId, [...portraitRanks, 'A']);
+  await checkPortraits(mobileHand, portraitRanks);
+  await checkRevealedPortrait(mobile, desktop, layoutRoom, 'Q');
+  arrangePortraits(layoutRoom, desktopId, [...portraitRanks, 'A']);
+  await checkPortraits(desktopHand, portraitRanks);
   finishWithFourOfAKind(layoutRoom);
   await checkMobileResults(mobile, 'he', 8);
   assert.deepEqual(errors, []);
