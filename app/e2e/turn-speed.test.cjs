@@ -186,7 +186,7 @@ function arrangePortraits(room, playerId, ranks) {
 
 async function checkPortraits(scope, ranks) {
   for (const rank of ranks) {
-    const portrait = scope.getByTestId(`card-portrait-${rank}`);
+    const portrait = scope.getByTestId(`card-portrait-${rank}`).first();
     await portrait.waitFor();
     await portrait.locator('img').evaluate((img) => img.decode());
     const geometry = await portrait.evaluate((node) => {
@@ -217,6 +217,45 @@ async function checkRevealedPortrait(page, opponent, room, rank) {
   await opponent.getByTestId('game-table').getByText('JB', { exact: true }).waitFor();
   assert.equal(await opponent.getByTestId('game-table').getByTestId(`card-portrait-${rank}`).count(), 0);
   room.act(activeId, 'player_decision', { accept: true });
+}
+
+async function checkInvite(page, link, lang, { fallback = false } = {}) {
+  const localized = lang === 'he';
+  const share = page.getByRole('link', { name: localized ? 'שלח בוואטסאפ' : 'WhatsApp' });
+  const copy = button(page, localized ? 'העתק קישור' : 'Copy Link');
+  const copied = button(page, localized ? 'הועתק! ✓' : 'Copied! ✓');
+  const shareUrl = new URL(await share.getAttribute('href'));
+  assert.equal(shareUrl.origin, 'https://wa.me');
+  assert.equal(shareUrl.pathname, '/');
+  const message = shareUrl.searchParams.get('text');
+  const roomCode = new URL(link).searchParams.get('room');
+  assert.match(message, localized ? /קוד חדר/ : /Room code/);
+  assert.ok(message.split('\n')[0].includes(roomCode));
+  assert.equal(message.split('\n').at(-1), link);
+  const [shareBox, copyBox] = await Promise.all([share.boundingBox(), copy.boundingBox()]);
+  assert.ok(Math.abs(shareBox.y - copyBox.y) < 1);
+  assert.ok(shareBox.x >= 0 && shareBox.x + shareBox.width <= page.viewportSize().width);
+  assert.ok(copyBox.x >= 0 && copyBox.x + copyBox.width <= page.viewportSize().width);
+
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  if (fallback) {
+    await page.evaluate(() => {
+      Object.defineProperty(navigator.clipboard, 'writeText', { value: () => Promise.reject(new Error('denied')) });
+    });
+  }
+  await copy.click();
+  await copied.waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), link);
+  await copy.waitFor();
+
+  await page.context().route('https://wa.me/**', (route) => route.fulfill({ status: 200, body: 'WhatsApp invite' }));
+  const popupReady = page.waitForEvent('popup');
+  await share.click();
+  const popup = await popupReady;
+  await popup.waitForLoadState();
+  assert.equal(popup.url(), shareUrl.href);
+  await popup.close();
+  await page.context().unrouteAll();
 }
 
 function finishWithFourOfAKind(room) {
@@ -261,10 +300,7 @@ async function checkMobileResults(page, lang, count) {
     }).length >= 2;
   });
 
-  const back = button(page, lang === 'he' ? 'חזרה ללובי' : 'Back to Lobby');
-  const leave = button(page, lang === 'he' ? 'יציאה מהלובי' : 'Leave lobby');
-  const [backBox, leaveBox] = await Promise.all([back.boundingBox(), leave.boundingBox()]);
-  assert.ok(Math.abs(backBox.y - leaveBox.y) < 1 && backBox.x + backBox.width < leaveBox.x);
+  const back = await checkResultActions(page, lang);
 
   await scroll.evaluate((node) => { node.scrollTop = 200; });
   try {
@@ -307,6 +343,48 @@ async function checkMobileResults(page, lang, count) {
   assert.equal(await scroll.evaluate((node) => node.clientHeight), initialHeight);
   await back.click();
   await dialog.waitFor({ state: 'detached' });
+}
+
+async function checkResultActions(page, lang) {
+  const he = lang === 'he';
+  const again = button(page, he ? 'משחק נוסף' : 'Play Again');
+  const back = button(page, he ? 'חזרה ללובי' : 'Back to Lobby');
+  const leave = button(page, he ? 'יציאה מהלובי' : 'Leave lobby');
+  const [primary, backBox, leaveBox] = await Promise.all([again.boundingBox(), back.boundingBox(), leave.boundingBox()]);
+  const [left, right] = he ? [leaveBox, backBox] : [backBox, leaveBox];
+  assert.ok(Math.abs(left.y - right.y) < 1 && left.x + left.width < right.x);
+  assert.ok(primary.y + primary.height < left.y && Math.abs(primary.width - (right.x + right.width - left.x)) < 1);
+  assert.ok([primary, left, right].every((box) => box.height >= 44 && box.y + box.height <= page.viewportSize().height));
+  return back;
+}
+
+async function checkDesktopResults(page, minimumRows) {
+  const region = page.getByTestId('revealed-hands');
+  await region.waitFor();
+  const layout = ({ minimum, report }) => {
+    const list = document.querySelector('[data-testid="revealed-hands"]');
+    const viewport = list.getBoundingClientRect();
+    const visible = [...list.querySelectorAll('[data-testid="revealed-hand"]')].filter((row) => {
+      const bounds = row.getBoundingClientRect();
+      return bounds.top >= viewport.top && bounds.bottom <= viewport.bottom;
+    }).length;
+    return report ? { visible, list: viewport.toJSON(), window: [innerWidth, innerHeight] } : visible >= minimum;
+  };
+  try {
+    await page.waitForFunction(layout, { minimum: minimumRows });
+  } catch {
+    assert.fail(`Expected ${minimumRows} visible hands. ${JSON.stringify(await page.evaluate(layout, { report: true }))}`);
+  }
+  assert.ok(await region.evaluate((node) => node.clientWidth >= 500));
+  if (await region.getByTestId('revealed-hand').count() > minimumRows) {
+    await region.evaluate((node) => { node.scrollTop = node.scrollHeight; });
+    await page.waitForFunction(() => {
+      const list = document.querySelector('[data-testid="revealed-hands"]');
+      const row = [...list.querySelectorAll('[data-testid="revealed-hand"]')].at(-1).getBoundingClientRect();
+      const viewport = list.getBoundingClientRect();
+      return list.scrollTop > 0 && row.top >= viewport.top && row.bottom <= viewport.bottom;
+    });
+  }
 }
 
 let output;
@@ -622,8 +700,12 @@ test('desktop and mobile card artwork fits hands, revealed offers and bilingual 
   await checkDesktopHand(desktop, 5, 128);
 
   finishWithFourOfAKind(layoutRoom);
-  await desktop.getByRole('dialog').getByTestId('round-podium').waitFor();
+  await checkDesktopResults(desktop, 4);
   assert.equal(await desktop.getByTestId('round-summary').count(), 0);
+  await mobile.setViewportSize({ width: 1280, height: 690 });
+  await checkDesktopResults(mobile, 4);
+  await checkResultActions(mobile, 'en');
+  await mobile.setViewportSize({ width: 375, height: 610 });
   await checkMobileResults(mobile, 'en', 4);
   await button(mobile, 'Add Bot').waitFor();
   for (const page of [mobile, desktop]) {
@@ -643,6 +725,48 @@ test('desktop and mobile card artwork fits hands, revealed offers and bilingual 
   arrangePortraits(layoutRoom, desktopId, [...portraitRanks, 'A']);
   await checkPortraits(desktopHand, portraitRanks);
   finishWithFourOfAKind(layoutRoom);
+  await mobile.setViewportSize({ width: 1280, height: 760 });
+  await checkDesktopResults(mobile, 4);
+  await checkResultActions(mobile, 'he');
+  await mobile.setViewportSize({ width: 375, height: 610 });
   await checkMobileResults(mobile, 'he', 8);
   assert.deepEqual(errors, []);
+});
+
+test('desktop and mobile players can send, copy and open private-room invites in both languages', { timeout: 45000 }, async () => {
+  const desktop = await browser.newPage({ viewport: { width: 1200, height: 760 } });
+  const mobile = await browser.newPage({ viewport: { width: 320, height: 660 }, isMobile: true, hasTouch: true });
+  await desktop.goto(url);
+  await desktop.getByRole('textbox', { name: 'Nickname' }).fill('Invite Host');
+  await button(desktop, 'Private Game').click();
+  await button(desktop, 'Create Private Lobby').click();
+  const room = await until(() => [...server.rooms.rooms.values()].find((entry) => entry.nicknameOf(entry.hostId) === 'Invite Host'));
+  const link = `${url}/?room=${room.code}`;
+  await checkInvite(desktop, link, 'en');
+
+  await mobile.goto(link);
+  const entry = mobile.getByRole('textbox', { name: 'Enter room code' });
+  await entry.waitFor();
+  assert.equal(await entry.inputValue(), room.code);
+  await button(mobile, 'Join').click();
+  await mobile.getByRole('link', { name: 'WhatsApp' }).waitFor();
+  assert.equal(mobile.url(), `${url}/`);
+  await checkInvite(mobile, link, 'en');
+
+  for (const page of [desktop, mobile]) {
+    await button(page, 'Switch language (English / Hebrew)').click();
+    await checkInvite(page, link, 'he', { fallback: page === desktop });
+  }
+
+  await mobile.getByLabel('יציאה מהלובי', { exact: true }).click();
+  await button(mobile, 'משחק פרטי').waitFor();
+  await mobile.goto(link);
+  const hebrewEntry = mobile.getByRole('textbox', { name: 'הזנת קוד חדר' });
+  await hebrewEntry.waitFor();
+  assert.equal(await hebrewEntry.inputValue(), room.code);
+  await button(mobile, 'הצטרפות').click();
+  await mobile.getByRole('link', { name: 'שלח בוואטסאפ' }).waitFor();
+  assert.equal(mobile.url(), `${url}/`);
+  await desktop.close();
+  await mobile.close();
 });

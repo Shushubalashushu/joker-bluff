@@ -1,7 +1,8 @@
-import React from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useAssets } from 'expo-asset';
+import * as ScreenOrientation from 'expo-screen-orientation';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
@@ -16,9 +17,11 @@ import WaitingRoomScreen from './src/screens/WaitingRoomScreen';
 import GameScreen from './src/screens/GameScreen';
 import AudioToggle from './src/components/AudioToggle';
 import ConnectionBanner from './src/components/ConnectionBanner';
+import PrivateGameModal from './src/components/lobby/PrivateGameModal';
 import { CARD_ARTWORK_ASSETS } from './src/components/game/cardArtwork';
 import { colors } from './src/theme';
 import { viewport } from './src/theme/layout';
+import { clearRoomInvite, readRoomInvite } from './src/utils/roomInvite';
 
 /**
  * Navigation is driven by SERVER state, not by taps:
@@ -29,21 +32,49 @@ import { viewport } from './src/theme/layout';
  * lands on the right screen automatically.
  */
 function Router() {
-  const { room } = useGame();
+  const { room, connection, joinRoom } = useGame();
+  const [inviteCode, setInviteCode] = useState(readRoomInvite);
   const screen = !room ? 'lobby' : room.status === 'waiting' ? 'waiting' : 'game';
+  const joinedInvite = inviteCode && room?.code === inviteCode;
+
+  useEffect(() => {
+    if (joinedInvite) {
+      clearRoomInvite();
+      setInviteCode(null);
+    }
+  }, [joinedInvite]);
 
   return (
-    <Animated.View key={screen} entering={FadeIn.duration(250)} exiting={FadeOut.duration(150)} style={styles.fill}>
-      {screen === 'lobby' && <LobbyScreen />}
-      {screen === 'waiting' && <WaitingRoomScreen key={room.lifecycleId} />}
-      {screen === 'game' && <GameScreen />}
-    </Animated.View>
+    <>
+      <Animated.View key={screen} entering={FadeIn.duration(250)} exiting={FadeOut.duration(150)} style={styles.fill}>
+        {screen === 'lobby' && <LobbyScreen />}
+        {screen === 'waiting' && <WaitingRoomScreen key={room.lifecycleId} />}
+        {screen === 'game' && <GameScreen />}
+      </Animated.View>
+      {inviteCode && !joinedInvite && (
+        <PrivateGameModal
+          visible
+          initialCode={inviteCode}
+          canConnect={connection === 'online'}
+          onJoin={joinRoom}
+          onClose={() => {
+            clearRoomInvite();
+            setInviteCode(null);
+          }}
+        />
+      )}
+    </>
   );
 }
 
 export default function App() {
   const [fontsLoaded, fontError] = useFonts({ Fredoka_500Medium, Fredoka_600SemiBold, Fredoka_700Bold });
   const [cardArtwork, artworkError] = useAssets(CARD_ARTWORK_ASSETS);
+  useEffect(() => {
+    if (Platform.OS === 'ios' || Platform.OS === 'android') {
+      ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {});
+    }
+  }, []);
 
   if ((!fontsLoaded && !fontError) || (!cardArtwork && !artworkError)) {
     return (

@@ -16,7 +16,7 @@ import { viewport } from '../../theme/layout';
  *   2. "Create Private Lobby"     (host)
  * `onJoin(code)` / `onCreate()` must resolve to the server ack `{ ok, error }`.
  */
-export default function PrivateGameModal({ visible, onClose, onJoin, onCreate }) {
+export default function PrivateGameModal({ visible, onClose, onJoin, onCreate, initialCode = '', canConnect = true }) {
   const dismiss = () => {
     Keyboard.dismiss();
     onClose();
@@ -25,15 +25,15 @@ export default function PrivateGameModal({ visible, onClose, onJoin, onCreate })
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={dismiss} statusBarTranslucent>
       <SafeAreaProvider style={viewport}>
-        <PrivateGameSheet visible={visible} onClose={dismiss} onJoin={onJoin} onCreate={onCreate} />
+        <PrivateGameSheet visible={visible} onClose={dismiss} onJoin={onJoin} onCreate={onCreate} initialCode={initialCode} canConnect={canConnect} />
       </SafeAreaProvider>
     </Modal>
   );
 }
 
-function PrivateGameSheet({ visible, onClose, onJoin, onCreate }) {
+function PrivateGameSheet({ visible, onClose, onJoin, onCreate, initialCode, canConnect }) {
   const { t, tError, textStyle, alignStart } = useI18n();
-  const [code, setCode] = useState('');
+  const [code, setCode] = useState(initialCode);
   const [busy, setBusy] = useState(null); // 'join' | 'create' | null
   const [error, setError] = useState(null);
   // Lift past the Join button below the focused code field on iOS.
@@ -56,7 +56,7 @@ function PrivateGameSheet({ visible, onClose, onJoin, onCreate }) {
   };
 
   const cleanCode = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
-  const canJoin = cleanCode.length === ROOM_CODE_LENGTH && !busy;
+  const canJoin = cleanCode.length === ROOM_CODE_LENGTH && !busy && canConnect;
 
   return (
     <View style={styles.backdrop}>
@@ -100,23 +100,25 @@ function PrivateGameSheet({ visible, onClose, onJoin, onCreate }) {
             />
           </View>
 
-          <View style={styles.dividerRow}>
-            <View style={styles.dividerLine} />
-            <Text style={[styles.dividerText, textStyle]}>{t('private.or')}</Text>
-            <View style={styles.dividerLine} />
-          </View>
-
-          {/* ---- Option 2: host a new lobby */}
-          <CartoonButton
-            title={t('private.create')}
-            size="lg"
-            gradient={gradients.primary}
-            lipColor={colors.darkOrange}
-            icon={<Text style={styles.crown}>👑</Text>}
-            disabled={!!busy && busy !== 'create'}
-            loading={busy === 'create'}
-            onPress={() => run('create', onCreate)}
-          />
+          {!!onCreate && (
+            <>
+              <View style={styles.dividerRow}>
+                <View style={styles.dividerLine} />
+                <Text style={[styles.dividerText, textStyle]}>{t('private.or')}</Text>
+                <View style={styles.dividerLine} />
+              </View>
+              <CartoonButton
+                title={t('private.create')}
+                size="lg"
+                gradient={gradients.primary}
+                lipColor={colors.darkOrange}
+                icon={<Text style={styles.crown}>👑</Text>}
+                disabled={!!busy && busy !== 'create'}
+                loading={busy === 'create'}
+                onPress={() => run('create', onCreate)}
+              />
+            </>
+          )}
 
           {!!error && <Text style={[styles.error, textStyle]}>⚠️ {tError(error)}</Text>}
           </SafeAreaView>

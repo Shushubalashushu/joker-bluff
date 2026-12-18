@@ -23,6 +23,6 @@
     "extra": {
       "supportsRTL": false
     },
-    "plugins": ["expo-font"]
+    "plugins": ["expo-font", ["expo-screen-orientation", { "initialOrientation": "PORTRAIT_UP" }]]
   }
 }

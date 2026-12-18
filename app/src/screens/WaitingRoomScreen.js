@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown, FadeOutUp, ZoomIn } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -7,6 +7,7 @@ import PlayfulBackground from '../components/common/PlayfulBackground';
 import CartoonButton from '../components/common/CartoonButton';
 import Avatar from '../components/common/Avatar';
 import LobbyActionModal from '../components/lobby/LobbyActionModal';
+import RoomInvite from '../components/lobby/RoomInvite';
 import TurnSpeedSelector from '../components/lobby/TurnSpeedSelector';
 import { AUDIO_TOGGLE_SIZE } from '../components/AudioToggle';
 import LanguageToggle from '../components/LanguageToggle';
@@ -107,9 +108,6 @@ export default function WaitingRoomScreen() {
   const avatarSize = r.compact ? 46 : r.tall ? 62 : 54;
   const codeTile = Math.min(50, (r.availW - 36 - 32 - 4 * 8) / 5);
 
-  const share = () =>
-    Share.share({ message: t('waiting.shareMessage', { code: room.code }) }).catch(() => {});
-
   const run = async (kind, send) => {
     if (busy) return;
     setBusy(kind);
@@ -157,10 +155,7 @@ export default function WaitingRoomScreen() {
                 </View>
               ))}
             </View>
-            <Pressable onPress={share} style={styles.shareBtn} accessibilityLabel={t('waiting.share')}>
-              <Ionicons name="share-social" size={18} color={colors.white} />
-              <Text style={[styles.shareText, textStyle]}>{t('waiting.invite')}</Text>
-            </Pressable>
+            <RoomInvite code={room.code} />
           </Animated.View>
 
           <TurnSpeedSelector
@@ -332,18 +327,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   codeChar: { fontFamily: fonts.bold, color: colors.night },
-  shareBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: colors.blue,
-    borderRadius: 20,
-    borderWidth: 3,
-    borderColor: colors.night,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-  },
-  shareText: { fontFamily: fonts.bold, color: colors.white, fontSize: 16 },
   deckPill: {
     alignSelf: 'center',
     backgroundColor: 'rgba(43,27,74,0.55)',
