@@ -200,11 +200,12 @@ async function checkTableRing(page, expected) {
       tableViewport.scrollHeight <= tableViewport.clientHeight + 1 && window.scrollY === 0 &&
       exchange && origin && target && (lang === 'he' ? target.right < origin.left : origin.right < target.left) &&
       exchange.querySelector(`[data-testid="exchange-arrow-${lang === 'he' ? 'left' : 'right'}"]`) &&
-      (!opponents.includes(actor) || acting) && seats[0].bounds.x < local.x && seats.at(-1).bounds.right > local.right &&
+      (!opponents.includes(actor) || acting) && seats[0].bounds.x > local.x && seats.at(-1).bounds.right < local.right &&
+      seats[0].bounds.x > seats.at(-1).bounds.x &&
       seats[0].bounds.top > seats[Math.floor(seats.length / 2)].bounds.top &&
       Math.abs(seats[0].bounds.top - seats.at(-1).bounds.top) < 5 &&
       seats.every(({ id, bounds, badges }, i) => id === opponents[i] && inside(bounds) && bounds.top >= timer.bottom &&
-        !overlaps(bounds, table) && (i === 0 || seats[i - 1].bounds.right <= bounds.left) &&
+        !overlaps(bounds, table) && (i === 0 || bounds.right <= seats[i - 1].bounds.left) &&
         badges.every((badge, j) => badge.left >= bounds.left && badge.right <= bounds.right &&
           (j === 0 || badges[j - 1].bottom <= badge.top)));
   };
@@ -341,6 +342,9 @@ async function checkMobileResults(page, lang, count) {
   const summary = dialog.getByTestId('round-summary');
   const rows = dialog.getByTestId('revealed-hand');
   await scroll.waitFor();
+  // Resizing a finished match can leave the desktop list mounted for a frame.
+  await page.waitForFunction(() => document.querySelector('[data-testid="revealed-hands"]')?.clientWidth < 400);
+  if (count > 4) await summary.waitFor({ state: 'attached' });
   assert.equal(await rows.locator('[data-testid^="card-portrait-"]').count(), 0);
   await checkResultDetails(page, lang, count === 4);
   assert.equal(await scroll.getAttribute('aria-label'), lang === 'he' ? 'הקלפים שנחשפו' : 'Revealed hands');
@@ -410,7 +414,7 @@ async function checkMobileResults(page, lang, count) {
 async function checkResultDetails(page, lang, allVisible) {
   const dialog = page.getByRole('dialog');
   await dialog.getByTestId('round-outcome').locator('[translate="no"]').filter({ hasText: /^A$/ }).waitFor();
-  const bonus = (await dialog.getByTestId('round-bonus').innerText()).replace(/[\u2066-\u2069]/g, '');
+  const bonus = (await dialog.getByTestId('round-bonus').textContent()).replace(/[\u2066-\u2069]/g, '');
   assert.equal(bonus, lang === 'he' ? 'תוספת 1 אסימון Lie Deye' : '+1 Lie Deye token');
   const joker = dialog.getByTestId('mini-joker');
   await joker.waitFor({ state: 'attached' });
@@ -432,15 +436,16 @@ async function checkResultDetails(page, lang, allVisible) {
 
 async function checkResultActions(page, lang) {
   const he = lang === 'he';
-  const again = button(page, he ? 'משחק נוסף' : 'Play Again');
-  const back = button(page, he ? 'חזרה ללובי' : 'Back to Lobby');
-  const leave = button(page, he ? 'יציאה מהלובי' : 'Leave lobby');
-  const [primary, backBox, leaveBox] = await Promise.all([again.boundingBox(), back.boundingBox(), leave.boundingBox()]);
-  const [left, right] = he ? [leaveBox, backBox] : [backBox, leaveBox];
-  assert.ok(Math.abs(left.y - right.y) < 1 && left.x + left.width < right.x);
-  assert.ok(primary.y + primary.height < left.y && Math.abs(primary.width - (right.x + right.width - left.x)) < 1);
-  assert.ok([primary, left, right].every((box) => box.height >= 44 && box.y + box.height <= page.viewportSize().height));
-  return back;
+  const names = he ? ['משחק נוסף', 'יציאה מהלובי', 'חזרה ללובי'] : ['Play Again', 'Back to Lobby', 'Leave lobby'];
+  await page.waitForFunction((labels) => {
+    const buttons = [...document.querySelectorAll('[role="dialog"] [role="button"]')];
+    const boxes = labels.map((label) => buttons.find((node) => node.getAttribute('aria-label') === label)?.getBoundingClientRect());
+    if (!boxes.every((box) => box && box.height >= 44 && box.bottom <= innerHeight)) return false;
+    const [primary, left, right] = boxes;
+    return Math.abs(left.top - right.top) < 1 && left.right < right.left &&
+      primary.bottom < left.top && Math.abs(primary.width - (right.right - left.left)) < 1;
+  }, names);
+  return button(page, he ? names[2] : names[1]);
 }
 
 async function checkDesktopResults(page, minimumRows) {
@@ -818,7 +823,7 @@ test('desktop and mobile card artwork fits hands, revealed offers and bilingual 
   assert.deepEqual(errors, []);
 });
 
-test('clockwise seating, hand stacks and short portrait decisions fit in both languages', { timeout: 90000 }, async (t) => {
+test('counter-clockwise seating, hand stacks and short portrait decisions fit in both languages', { timeout: 90000 }, async (t) => {
   const mobileBrowser = process.env.JOKER_WEBKIT ? await webkit.launch() : browser;
   if (mobileBrowser !== browser) t.after(() => mobileBrowser.close());
   for (const count of [4, 6, 8]) {
@@ -850,6 +855,10 @@ test('clockwise seating, hand stacks and short portrait decisions fit in both la
     const check = async (phase, lang) => {
       const { holderId, activeId, actorId, hands } = room.game;
       const cue = phase === 'ask' ? (lang === 'he' ? 'בקשה' : 'Ask') : (lang === 'he' ? 'מסירה' : 'Pass');
+      const turnOrder = lang === 'he' ? 'סדר התורות נגד כיוון השעון' : 'Counter-clockwise turn order';
+      await desktop.getByText(turnOrder, { exact: true }).waitFor();
+      await desktop.getByText('↺', { exact: true }).waitFor();
+      assert.equal(await mobile.getByText('↺', { exact: true }).count(), 0);
       return Promise.all([[desktop, room.hostId], [mobile, guestId]].map(async ([page, id]) => {
         const order = room.game.seats;
         const own = order.indexOf(id);
@@ -871,7 +880,6 @@ test('clockwise seating, hand stacks and short portrait decisions fit in both la
 
     arrangePortraits(room, room.hostId, ['A', 'K', 'Q', 'J', 'A']);
     const english = await check('ask', 'en');
-    assert.equal(await mobile.getByText('↻', { exact: true }).count(), 0);
     await checkFanIndices(desktop, 5);
     await checkDesktopHand(desktop, 5, 104);
     await desktop.setViewportSize({ width: 1440, height: 860 });

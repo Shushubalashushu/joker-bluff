@@ -16,7 +16,7 @@ export function tableLayout(viewportWidth, count) {
 export default function TableRing({ game, myId, playerOf, nameOf, layout, short, tight, compactPortrait, cardSize, concealed }) {
   const { wide, ringWidth, seatWidth, flanks, feltWidth } = layout;
   // The server stores the pass order (holder → requester). Rotate the request
-  // order so the player I ask sits immediately clockwise, to my left.
+  // order so the player I ask sits immediately counter-clockwise, to my right.
   const requestOrder = [...game.seats].reverse();
   const ownIndex = requestOrder.findIndex(({ id }) => id === myId);
   const seats = ownIndex < 0 ? requestOrder : [...requestOrder.slice(ownIndex + 1), ...requestOrder.slice(0, ownIndex)];
@@ -28,7 +28,7 @@ export default function TableRing({ game, myId, playerOf, nameOf, layout, short,
   const seatHeight = avatar + (dense ? 50 : 57);
   const depth = wide && !short ? 42 : compactPortrait ? 8 : dense ? 11 : 16;
   const positions = seats.map((seat, index) => {
-    const across = count > 1 ? index / (count - 1) : 0.5;
+    const across = count > 1 ? 1 - index / (count - 1) : 0.5;
     const fromCenter = (across * 2 - 1) * 0.93;
     const y = depth * (1 - Math.sqrt(1 - fromCenter * fromCenter)) / (1 - Math.sqrt(1 - 0.93 ** 2));
     return { seat, left: across * (ringWidth - seatWidth), top: Math.round(y) };

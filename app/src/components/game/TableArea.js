@@ -106,9 +106,9 @@ export default function TableArea({ game, nameOf, myId, cardSize = 'md', width, 
                 <Text testID={`exchange-to-${to}`} style={[styles.tradeName, { backgroundColor: SEAT_COLORS[toRole] }, textStyle]} numberOfLines={1} ellipsizeMode="tail">{displayName(to)}</Text>
               </View>
               {wide && (
-                <View style={styles.clockwise} accessibilityLabel={t('table.clockwise')}>
-                  <Text style={styles.turnArrow}>↻</Text>
-                  <Text style={[styles.directionLabel, textStyle]}>{t('table.clockwise')}</Text>
+                <View style={[styles.turnOrder, isRTL && styles.tradeRTL]} accessibilityLabel={t('table.counterClockwise')}>
+                  <Text style={[styles.directionLabel, textStyle]}>{t('table.counterClockwise')}</Text>
+                  <Text style={styles.turnArrow}>↺</Text>
                 </View>
               )}
               {!!game.requestedRank && (
@@ -179,7 +179,7 @@ const styles = StyleSheet.create({
     fontFamily: fonts.bold, color: colors.night, fontSize: 13, borderRadius: 6, paddingHorizontal: 5, paddingVertical: 2,
   },
   directionLabel: { fontFamily: fonts.bold, fontSize: 11, color: colors.cream },
-  clockwise: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  turnOrder: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   turnArrow: { fontSize: 17, color: colors.cream },
   bubble: {
     backgroundColor: colors.white,
