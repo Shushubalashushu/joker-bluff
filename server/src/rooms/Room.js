@@ -357,7 +357,7 @@ class Room {
     let events;
     switch (event) {
       case C2S.REQUEST_CARD:
-        events = this.game.requestCard(playerId, payload.rank);
+        events = this.game.requestCard(playerId, payload.requestedRanks);
         break;
       case C2S.OFFER_CARD:
         events = this.game.offerCard(playerId, payload.cardId, {
@@ -503,7 +503,7 @@ class Room {
       // Record only facts already published to the table.
       for (const event of events) {
         if (event.type === 'card_requested' || event.type === 'card_offered') {
-          this.botHistory.push({ type: event.type, playerId: event.playerId, rank: event.rank, declaration: event.declaration, turn });
+          this.botHistory.push({ type: event.type, playerId: event.playerId, requestedRanks: event.requestedRanks, declaration: event.declaration, turn });
         }
       }
       if (this.botHistory.length > BOT_HISTORY_LIMIT) this.botHistory.splice(0, this.botHistory.length - BOT_HISTORY_LIMIT);

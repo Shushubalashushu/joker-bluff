@@ -46,7 +46,7 @@ test('Strategist feeds a plausible request and recognizes holdings that make it 
   const aces = cards.filter((card) => card.rank === 'A');
   const kings = cards.filter((card) => card.rank === 'K');
   const queen = cards.find((card) => card.rank === 'Q');
-  const base = { phase: PHASES.OFFER, requestedRank: 'A', activeId: 'requester', turn: 2, offers: [] };
+  const base = { phase: PHASES.OFFER, requestedRanks: ['A'], activeId: 'requester', turn: 2, offers: [] };
   const plausible = { ...base, hand: [kings[0], kings[1], kings[2], aces[0], queen] };
   assert.equal(bot.choose(plausible, []).payload.cardId, aces[0].id);
   const unlikely = { ...base, hand: [kings[0], queen, ...aces.slice(0, 3)] };
@@ -61,21 +61,21 @@ test('Detective waits for a reason to spend, remembers only a paid reading and c
   const holderId = 'giver';
   const hand = cards.filter((card) => card.rank === 'A').slice(0, 3);
   hand.push(cards.find((card) => card.rank === 'Q'));
-  const pending = { number: 1, declaration: { requestedRank: 'A', substituteRank: 'Q' }, card: null };
-  const decision = { phase: PHASES.DECISION, holderId, requestedRank: 'A', hand, turn: 1,
+  const pending = { number: 1, declaration: { requestedRanks: ['A'], substituteRank: 'Q' }, card: null };
+  const decision = { phase: PHASES.DECISION, holderId, requestedRanks: ['A'], hand, turn: 1,
     canUseLieDeye: true, lieDeye: null, offers: [pending] };
   assert.deepEqual(bot.choose(decision, []), { event: C2S.PLAYER_DECISION, payload: { accept: true } });
   assert.equal(bot.knownLieCounts.size, 0);
   const later = { ...decision, turn: 6 };
   assert.equal(bot.choose(later, []).event, C2S.PLAYER_DECISION);
-  const history = [{ type: 'card_offered', playerId: holderId, turn: 3, declaration: { requestedRank: 'A', substituteRank: null } }];
+  const history = [{ type: 'card_offered', playerId: holderId, turn: 3, declaration: { requestedRanks: ['A'], substituteRank: null } }];
   assert.equal(bot.choose(later, history).event, C2S.USE_LIE_DEYE);
   assert.equal(bot.knownLieCounts.size, 0);
   const reading = { ...later, canUseLieDeye: false, offers: [{ ...pending, lieDeyeUsed: true }],
     lieDeye: { giverId: holderId, lieCount: 2 } };
   assert.equal(bot.choose(reading, []).event, C2S.PLAYER_DECISION);
   assert.equal(bot.knownLieCounts.get(holderId), 2);
-  const secondOffer = { ...later, offers: [...reading.offers, { number: 2, declaration: { requestedRank: 'A', substituteRank: null }, card: null }] };
+  const secondOffer = { ...later, offers: [...reading.offers, { number: 2, declaration: { requestedRanks: ['A'], substituteRank: null }, card: null }] };
   assert.deepEqual(bot.choose(secondOffer, []), { event: C2S.PLAYER_DECISION, payload: { accept: true, offerIndex: 1 } });
 });
 
@@ -83,10 +83,10 @@ test('bots force a third offer only occasionally and only with corroborating evi
   const { cards } = buildDeck(4);
   const hand = [...cards.filter((card) => card.rank === 'A').slice(0, 3), cards.find((card) => card.rank === 'K')];
   const state = {
-    phase: PHASES.DECISION, holderId: 'giver', turn: 7, requestedRank: 'A', hand,
-    offers: [{ number: 1, declaration: { requestedRank: 'A', substituteRank: 'Q' } }, { number: 2, declaration: { requestedRank: 'A', substituteRank: null } }],
+    phase: PHASES.DECISION, holderId: 'giver', turn: 7, requestedRanks: ['A'], hand,
+    offers: [{ number: 1, declaration: { requestedRanks: ['A'], substituteRank: 'Q' } }, { number: 2, declaration: { requestedRanks: ['A'], substituteRank: null } }],
   };
-  const history = [2, 4].map((turn) => ({ type: 'card_offered', playerId: 'giver', turn, declaration: { requestedRank: 'A', substituteRank: 'Q' } }));
+  const history = [2, 4].map((turn) => ({ type: 'card_offered', playerId: 'giver', turn, declaration: { requestedRanks: ['A'], substituteRank: 'Q' } }));
   for (const personality of ['strategist', 'detective', 'bluffer']) {
     const eager = new BotPlayer(personality, () => 0);
     assert.deepEqual(eager.choose(state, []), { event: C2S.PLAYER_DECISION, payload: { accept: true, offerIndex: 0 } });
@@ -106,22 +106,42 @@ test('Bluffer can make an unexpected request but pursues a nearly complete set',
   hand.push(cards.find((card) => card.rank === 'K'));
   const request = { phase: PHASES.REQUEST, holderId: 'giver', ranks, hand };
   const strategist = new BotPlayer('strategist', () => 0.10);
-  assert.equal(strategist.choose(request, []).payload.rank, 'A');
+  assert.equal(strategist.choose(request, []).payload.requestedRanks[0], 'A');
   const bluffer = new BotPlayer('bluffer', () => 0.10);
-  assert.equal(bluffer.choose(request, []).payload.rank, 'A');
+  assert.equal(bluffer.choose(request, []).payload.requestedRanks[0], 'A');
   const rolls = [0.10, 0.35];
   const feinting = new BotPlayer('bluffer', () => rolls.shift());
   const splitHand = [...hand.slice(0, 2), hand[3], cards.find((card) => card.rank === 'Q')];
-  assert.equal(feinting.choose({ ...request, hand: splitHand }, []).payload.rank, 'K');
-  const decision = { phase: PHASES.DECISION, holderId: 'giver', turn: 2, requestedRank: 'A', hand,
-    offers: [{ number: 1, declaration: { requestedRank: 'A', substituteRank: 'Q' }, card: null }] };
+  assert.equal(feinting.choose({ ...request, hand: splitHand }, []).payload.requestedRanks[0], 'K');
+  const decision = { phase: PHASES.DECISION, holderId: 'giver', turn: 2, requestedRanks: ['A'], hand,
+    offers: [{ number: 1, declaration: { requestedRanks: ['A'], substituteRank: 'Q' }, card: null }] };
   assert.equal(strategist.choose(decision, []).payload.accept, true);
+});
+
+test('bots ask for two pairs and can fulfill or bluff a two-rank request', () => {
+  const { ranks, cards } = buildDeck(4);
+  const ofRank = (rank) => cards.filter((card) => card.rank === rank);
+  const hand = [...ofRank('Q').slice(0, 2), ...ofRank('J').slice(0, 2)];
+  const strategist = new BotPlayer('strategist', () => 0.37);
+  const request = { phase: PHASES.REQUEST, ranks, hand };
+  assert.deepEqual(strategist.choose(request, []).payload.requestedRanks, ['Q', 'J']);
+  assert.deepEqual(strategist.choose({ ...request, hand: [...ofRank('Q').slice(0, 3), hand[3]] }, []).payload.requestedRanks, ['Q']);
+
+  const offer = { phase: PHASES.OFFER, ranks, requestedRanks: ['A', 'K'], offers: [], maxOffers: 3 };
+  const gives = strategist.choose({ ...offer, hand: [...ofRank('A').slice(0, 2), ofRank('K')[0], hand[0], hand[2]] }, []);
+  assert.deepEqual(gives.payload, { cardId: ofRank('K')[0].id });
+
+  const bluffer = new BotPlayer('bluffer', () => 0);
+  const bluffs = bluffer.choose({ ...offer, hand: [...hand, cards.find(isJoker)] }, []);
+  assert.deepEqual(bluffs.payload, { cardId: hand[0].id, substituteRank: 'JOKER' });
+  const honest = new BotPlayer('strategist', () => 0).choose({ ...offer, hand: [...hand, cards.find(isJoker)] }, []);
+  assert.deepEqual(honest.payload, { cardId: hand[0].id, substituteRank: 'Q' });
 });
 
 test('Bluffer claim rates follow the cards and stay the same across early and late turns', () => {
   const { ranks, cards } = buildDeck(4);
   const hand = [...cards.filter((card) => card.rank === 'K'), cards.find((card) => card.rank === 'Q')];
-  const offer = { phase: PHASES.OFFER, requestedRank: 'K', activeId: 'requester', hand, ranks, offers: [], maxOffers: 3 };
+  const offer = { phase: PHASES.OFFER, requestedRanks: ['K'], activeId: 'requester', hand, ranks, offers: [], maxOffers: 3 };
   const countClaims = (state) => {
     const bot = new BotPlayer('bluffer', randomFrom(719));
     return Array.from({ length: 2000 }, () => bot.choose(state, []).payload.substituteRank).filter(Boolean).length;
@@ -129,14 +149,14 @@ test('Bluffer claim rates follow the cards and stay the same across early and la
   const early = countClaims({ ...offer, turn: 1 });
   assert.equal(early, countClaims({ ...offer, turn: 20 }));
   assert.ok(early > 350 && early < 550, `false claims: ${early}/2000`);
-  const honest = countClaims({ ...offer, turn: 1, requestedRank: 'A' });
+  const honest = countClaims({ ...offer, turn: 1, requestedRanks: ['A'] });
   assert.ok(honest > 650 && honest < 880, `honest claims: ${honest}/2000`);
 });
 
 test('bots make honest substitutes, bluff Joker, and weigh a declared rank against their own hand', () => {
   const { ranks, cards } = buildDeck(4);
   const hand = cards.filter((card) => card.rank === 'Q');
-  const offer = { phase: PHASES.OFFER, requestedRank: 'A', hand, ranks, offers: [], maxOffers: 3 };
+  const offer = { phase: PHASES.OFFER, requestedRanks: ['A'], hand, ranks, offers: [], maxOffers: 3 };
   const straightforward = new BotPlayer('strategist', () => 0);
   assert.equal(straightforward.choose(offer, []).payload.substituteRank, 'Q');
   const bluffer = new BotPlayer('bluffer', () => 0);
@@ -144,10 +164,10 @@ test('bots make honest substitutes, bluff Joker, and weigh a declared rank again
   assert.equal(bluffer.choose({ ...offer, offers: [{}, {}] }, []).payload.substituteRank, undefined);
 
   const detective = new BotPlayer('detective', () => 0.4);
-  const first = { number: 1, declaration: { requestedRank: 'A', substituteRank: 'JOKER' }, card: null };
-  const decision = { phase: PHASES.DECISION, holderId: 'giver', requestedRank: 'A', hand, offers: [first], canUseLieDeye: true };
+  const first = { number: 1, declaration: { requestedRanks: ['A'], substituteRank: 'JOKER' }, card: null };
+  const decision = { phase: PHASES.DECISION, holderId: 'giver', requestedRanks: ['A'], hand, offers: [first], canUseLieDeye: true };
   assert.equal(detective.choose(decision, []).event, C2S.USE_LIE_DEYE);
-  const second = { number: 2, declaration: { requestedRank: 'A', substituteRank: null }, card: null };
+  const second = { number: 2, declaration: { requestedRanks: ['A'], substituteRank: null }, card: null };
   const pick = (candidate) => detective.choose({ ...decision, canUseLieDeye: false, offers: [candidate, second] }, []).payload.offerIndex;
   assert.equal(pick(first), 1);
   assert.equal(pick({ ...first, declaration: { ...first.declaration, substituteRank: 'Q' } }), 0);
@@ -157,7 +177,7 @@ test('a freshly received Joker is offered less often even though a winning pass 
   const { ranks, cards } = buildDeck(4);
   const joker = cards.find(isJoker);
   const hand = ['A', 'K', 'Q', 'J'].map((rank) => cards.find((card) => card.rank === rank));
-  const state = { phase: PHASES.OFFER, turn: 4, requestedRank: 'A', hand: [...hand, joker], ranks, offers: [] };
+  const state = { phase: PHASES.OFFER, turn: 4, requestedRanks: ['A'], hand: [...hand, joker], ranks, offers: [] };
   const countJokers = (offer) => {
     const bot = new BotPlayer('strategist', randomFrom(921));
     return Array.from({ length: 2000 }, () => bot.choose(offer, []).payload.cardId).filter((id) => id === joker.id).length;
@@ -172,9 +192,9 @@ test('a freshly received Joker is offered less often even though a winning pass 
 
 test('routine and tense reactions have different pacing but share quick and slow replies', (t) => {
   const bot = new BotPlayer('detective');
-  const first = { declaration: { requestedRank: 'A', substituteRank: null } };
+  const first = { declaration: { requestedRanks: ['A'], substituteRank: null } };
   const routine = { phase: PHASES.DECISION, offers: [first] };
-  const tense = { ...routine, offers: [first, { declaration: { requestedRank: 'A', substituteRank: 'Q' } }], canUseLieDeye: true };
+  const tense = { ...routine, offers: [first, { declaration: { requestedRanks: ['A'], substituteRank: 'Q' } }], canUseLieDeye: true };
   const sample = (state, budget = 14350) => {
     const random = randomFrom(731);
     return Array.from({ length: 6000 }, () => bot.thinkDelay(state, budget, random));
@@ -196,7 +216,7 @@ test('routine and tense reactions have different pacing but share quick and slow
 
 test('pacing samples independently of the action and weakly weights private Joker possession', () => {
   const { cards } = buildDeck(4);
-  const regular = { phase: PHASES.OFFER, hand: [...cards.slice(0, 3), cards[4], cards[8]], offers: [], requestedRank: 'A', turn: 1 };
+  const regular = { phase: PHASES.OFFER, hand: [...cards.slice(0, 3), cards[4], cards[8]], offers: [], requestedRanks: ['A'], turn: 1 };
   const withJoker = { ...regular, hand: [...regular.hand.slice(0, 4), cards.find(isJoker)] };
   const bot = new BotPlayer('bluffer', () => assert.fail('pacing consumed action randomness'));
   const sample = (state) => {
@@ -212,7 +232,7 @@ test('pacing samples independently of the action and weakly weights private Joke
   assert.ok(joker.some((ms) => ms < 2000) && ordinary.some((ms) => ms > 10000));
   const rolls = [0.95, 0.20];
   const bluff = new BotPlayer('bluffer', () => 0);
-  const bluffState = { ...regular, requestedRank: 'K' };
+  const bluffState = { ...regular, requestedRanks: ['K'] };
   assert.ok(bluff.thinkDelay(bluffState, 14350, () => rolls.shift()) < 1500);
   const move = bluff.choose(bluffState, []);
   assert.equal(move.payload.substituteRank, 'JOKER');
@@ -245,7 +265,7 @@ test('a bot can force a third card after a private paid Lie Deye reading', () =>
   const { holderId, activeId } = game;
   game.liesByPlayer.set(holderId, 1);
   const rank = game.getStateFor(holderId).hand.find((card) => !isJoker(card)).rank;
-  game.requestCard(activeId, rank);
+  game.requestCard(activeId, [rank]);
   const [first, second, third] = game.getStateFor(holderId).hand;
   game.offerCard(holderId, first.id, { substituteRank: 'JOKER' });
   game.decide(activeId, false);
@@ -279,10 +299,10 @@ function humanMove(room, id) {
   if (game.phase === PHASES.REQUEST) {
     const count = (rank) => game.hand.filter((card) => card.rank === rank).length;
     const rank = game.ranks.reduce((best, next) => count(next) > count(best) ? next : best);
-    room.act(id, C2S.REQUEST_CARD, { rank });
+    room.act(id, C2S.REQUEST_CARD, { requestedRanks: [rank] });
   } else if (game.phase === PHASES.OFFER) {
     const card = game.hand.find((card) => findWinningRank(game.hand.filter((other) => other !== card))) ??
-      game.hand.find(isJoker) ?? game.hand.find((card) => card.rank === game.requestedRank) ?? game.hand[0];
+      game.hand.find(isJoker) ?? game.hand.find((card) => game.requestedRanks.includes(card.rank)) ?? game.hand[0];
     room.act(id, C2S.OFFER_CARD, { cardId: card.id });
   } else {
     room.act(id, C2S.PLAYER_DECISION, { accept: true });
@@ -321,8 +341,8 @@ for (const humanCount of [1, 2, 3]) {
             historyMatches: history.every((item, index) => {
               const published = publishedHistory.at(index - history.length);
               return published?.type === item.type && published.playerId === item.playerId &&
-                published.rank === item.rank && published.declaration === item.declaration &&
-                Object.keys(item).every((key) => ['type', 'playerId', 'rank', 'declaration', 'turn'].includes(key));
+                published.requestedRanks === item.requestedRanks && published.declaration === item.declaration &&
+                Object.keys(item).every((key) => ['type', 'playerId', 'requestedRanks', 'declaration', 'turn'].includes(key));
             }),
           });
           const action = choose(state, history);

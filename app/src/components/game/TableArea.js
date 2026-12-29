@@ -5,11 +5,11 @@ import { LinearGradient } from 'expo-linear-gradient';
 import PlayingCard, { CARD_SIZES } from './PlayingCard';
 import { SEAT_COLORS } from './OpponentSeat';
 import OfferDeclaration from './OfferDeclaration';
+import RequestedRanks, { rankArticle } from './RequestedRanks';
 import { PHASES } from '../../constants/events';
 import { useI18n } from '../../i18n';
 import { rich } from '../../i18n/rich';
 import { colors, fonts, gradients } from '../../theme';
-import { noTranslateProps } from '../../utils/webTranslation';
 
 const FELT_BORDER = 4;
 const FELT_PADDING = 6;
@@ -107,16 +107,12 @@ export default function TableArea({ game, nameOf, myId, cardSize = 'md', width, 
                   ? <Text key={index} style={[styles.directionLabel, textStyle]} numberOfLines={1}>{part.trim()}</Text>
                   : part)}
               </View>
-              {wide && (
-                <View style={[styles.turnOrder, isRTL && styles.tradeRTL]} accessibilityLabel={t('table.counterClockwise')}>
-                  <Text style={[styles.directionLabel, textStyle]}>{t('table.counterClockwise')}</Text>
-                  <Text style={styles.turnArrow}>↺</Text>
-                </View>
-              )}
-              {!!game.requestedRank && (
+              {game.requestedRanks.length > 0 && (
                 <Animated.View entering={FadeIn} key={`ask-${game.turn}`} style={styles.bubble}>
-                  <Text style={[styles.bubbleText, compact && { fontSize: 14 }, textStyle]}>
-                    {rich(t('table.gotAny'), { rank: <Text {...noTranslateProps} style={styles.bubbleRank}>{game.requestedRank}</Text> })}
+                  <Text testID="requested-ranks" style={[styles.bubbleText, compact && { fontSize: 14 }, textStyle]}>
+                    {rich(t('table.gotAny', { article: rankArticle(game.requestedRanks[0]) }), {
+                      ranks: <RequestedRanks ranks={game.requestedRanks} style={styles.bubbleRank} />,
+                    })}
                   </Text>
                 </Animated.View>
               )}
@@ -181,8 +177,6 @@ const styles = StyleSheet.create({
     fontFamily: fonts.bold, color: colors.night, fontSize: 13, borderRadius: 6, paddingHorizontal: 5, paddingVertical: 2,
   },
   directionLabel: { fontFamily: fonts.bold, fontSize: 11, color: colors.cream },
-  turnOrder: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  turnArrow: { fontSize: 17, color: colors.cream },
   bubble: {
     backgroundColor: colors.white,
     borderRadius: 16,

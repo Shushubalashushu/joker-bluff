@@ -154,7 +154,7 @@ test('the lobby host can manage bot seats and start solo play over Socket.IO', {
     assert.equal((await host.emit('remove_bot', { botId: bots[0].id })).code, 'IN_PROGRESS');
     const botIds = new Set(bots.map((bot) => bot.id));
     if (host.game.actorId === host.session.playerId && host.game.phase === 'REQUEST') {
-      assert.equal((await host.emit('request_card', { rank: host.game.ranks[0] })).ok, true);
+      assert.equal((await host.emit('request_card', { requestedRanks: [host.game.ranks[0]] })).ok, true);
     }
     await until(() => host.events.some((event) => botIds.has(event.playerId) &&
       (event.type === 'card_requested' || event.type === 'card_offered')), 3500);
@@ -442,12 +442,21 @@ async function scenario(url, clients) {
 
   // --- request -> offer -> reject -> offer -> reject -> forced 3rd
   const heldRank = holder.game.hand.find((card) => card.rank !== 'JOKER').rank;
-  assert.equal((await active.emit('request_card', { rank: heldRank })).ok, true);
+  const otherRank = active.game.ranks.find((rank) => rank !== heldRank);
+  const requestedRanks = [heldRank, otherRank];
+  for (const invalid of [[], [heldRank, heldRank], active.game.ranks.slice(0, 3), [heldRank, 'JOKER']]) {
+    assert.equal((await active.emit('request_card', { requestedRanks: invalid })).code, 'BAD_RANK');
+    assert.equal(active.game.phase, 'REQUEST');
+  }
+  assert.equal((await active.emit('request_card', { requestedRanks })).ok, true);
   await until(() => holder.game.phase === 'OFFER');
+  await until(() => bystander.game.phase === 'OFFER');
+  assert.deepEqual(bystander.game.requestedRanks, requestedRanks);
+  assert.deepEqual(bystander.events.find((e) => e.type === 'card_requested').requestedRanks, requestedRanks);
 
   const owned = holder.game.hand;
   const original = owned.map((c) => c.id);
-  for (const substituteRank of [12, { rank: 'JOKER' }, '7', heldRank]) {
+  for (const substituteRank of [12, { rank: 'JOKER' }, '7', ...requestedRanks]) {
     assert.equal((await holder.emit('offer_card', { cardId: original[0], substituteRank })).code, 'BAD_DECLARATION');
   }
   assert.equal((await active.emit('offer_card', { cardId: original[0], substituteRank: 'JOKER' })).code, 'NOT_YOUR_TURN');
@@ -458,7 +467,7 @@ async function scenario(url, clients) {
   assert.equal((await holder.emit('offer_card', { cardId: original[0], touches, substituteRank: 'JOKER', pressDurationMs: 350 })).ok, true);
   await until(() => active.game.phase === 'DECISION');
   const firstDecision = active.game.step;
-  const declaration = { requestedRank: heldRank, substituteRank: 'JOKER' };
+  const declaration = { requestedRanks, substituteRank: 'JOKER' };
   assert.deepEqual(active.game.offers[0].declaration, declaration, 'a giver who holds the requested rank can declare Joker');
   await until(() => bystander.game.offers[0]);
   assert.deepEqual(bystander.game.offers[0].declaration, declaration);
@@ -505,7 +514,7 @@ async function scenario(url, clients) {
   await until(() => active.game.phase === 'DECISION');
   assert.equal((await active.emit('player_decision', { step: firstDecision, accept: true })).code, 'STALE_ACTION');
   assert.equal(active.game.offers.length, 2);
-  assert.deepEqual(active.game.offers.map((offer) => offer.declaration), [declaration, { requestedRank: heldRank, substituteRank: null }]);
+  assert.deepEqual(active.game.offers.map((offer) => offer.declaration), [declaration, { requestedRanks, substituteRank: null }]);
   assert.equal((await active.emit('use_lie_deye')).ok, true);
   await until(() => active.game.lieDeye?.offerNumber === 2);
   assert.equal(active.game.lieDeye.lieCount, 0, 'the whole exchange shares one historical count');
@@ -534,7 +543,7 @@ async function scenario(url, clients) {
     const observer = clients.find((c) => c !== giver && c !== asker);
     const hand = giver.game.hand;
     const offers = hand.filter((card) => !findWinningRank(hand.filter((other) => other.id !== card.id))).slice(0, 2);
-    assert.equal((await asker.emit('request_card', { rank: asker.game.ranks[0] })).ok, true);
+    assert.equal((await asker.emit('request_card', { requestedRanks: [asker.game.ranks[0]] })).ok, true);
     await until(() => giver.game.phase === 'OFFER');
     assert.equal((await giver.emit('offer_card', { cardId: offers[0].id })).ok, true);
     await until(() => asker.game.phase === 'DECISION');

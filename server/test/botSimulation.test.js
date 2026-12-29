@@ -22,15 +22,15 @@ function scriptedPlayer(state, random) {
     case PHASES.REQUEST: {
       const ranks = shuffle(state.ranks.filter((rank) => count(rank) < 4), random);
       const rank = ranks.reduce((best, next) => count(next) > count(best) ? next : best);
-      return { event: C2S.REQUEST_CARD, payload: { rank } };
+      return { event: C2S.REQUEST_CARD, payload: { requestedRanks: [rank] } };
     }
     case PHASES.OFFER: {
       const owned = [...state.hand, ...state.offers.map((offer) => offer.card)];
       const cards = shuffle([...state.hand], random).sort((a, b) => count(a.rank) - count(b.rank));
       const card = cards.find((candidate) => findWinningRank(owned.filter((other) => other.id !== candidate.id))) ??
         cards.find(isJoker) ?? cards[0];
-      const claim = random() < (owned.some((candidate) => candidate.rank === state.requestedRank) ? 0.2 : 0.4);
-      const substituteRank = claim && state.offers.length + 1 < state.maxOffers && card.rank !== state.requestedRank ? card.rank : undefined;
+      const claim = random() < (owned.some((candidate) => state.requestedRanks.includes(candidate.rank)) ? 0.2 : 0.4);
+      const substituteRank = claim && state.offers.length + 1 < state.maxOffers && !state.requestedRanks.includes(card.rank) ? card.rank : undefined;
       return { event: C2S.OFFER_CARD, payload: { cardId: card.id, substituteRank } };
     }
     case PHASES.DECISION: {
@@ -42,7 +42,7 @@ function scriptedPlayer(state, random) {
 
 function play(game, id, { event, payload }) {
   switch (event) {
-    case C2S.REQUEST_CARD: return game.requestCard(id, payload.rank);
+    case C2S.REQUEST_CARD: return game.requestCard(id, payload.requestedRanks);
     case C2S.OFFER_CARD: return game.offerCard(id, payload.cardId, payload);
     case C2S.USE_LIE_DEYE: return game.useLieDeye(id);
     case C2S.PLAYER_DECISION: return game.decide(id, payload.accept, payload.offerIndex);
@@ -89,7 +89,7 @@ function simulate(seats, human, seed) {
     const events = play(game, id, action);
     for (const event of events) {
       if (event.type === 'card_offered' || event.type === 'card_requested') {
-        history.push({ type: event.type, playerId: event.playerId, rank: event.rank, declaration: event.declaration, turn });
+        history.push({ type: event.type, playerId: event.playerId, requestedRanks: event.requestedRanks, declaration: event.declaration, turn });
       }
       if (event.type === 'card_transferred' && game.lastTransfer.cardId === jokerId) {
         if (event.fromId === human) {

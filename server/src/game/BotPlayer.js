@@ -75,41 +75,53 @@ class BotPlayer {
   _request(state, history) {
     const available = state.ranks.map((rank) => ({ rank, matching: countRank(state.hand, rank) }))
       .filter(({ matching }) => matching < 4);
-    const likelyRank = history.findLast((event) => event.type === 'card_requested' && event.playerId === state.holderId)?.rank;
-    const feint = this.personality === 'bluffer' && !available.some(({ matching }) => matching === 3) && this.random() < 0.12;
-    const { rank } = weightedPick(available, ({ rank, matching }) => {
-      return feint ? 4 - matching : (9 ** matching) * (rank === likelyRank ? 1.5 : 1);
-    }, this.random);
-    return { event: C2S.REQUEST_CARD, payload: { rank } };
+    const triple = available.find(({ matching }) => matching === 3);
+    const pairs = available.filter(({ matching }) => matching === 2);
+    let requestedRanks;
+    if (triple) requestedRanks = [triple.rank];
+    else if (pairs.length === 2) requestedRanks = pairs.map(({ rank }) => rank);
+    else {
+      const likely = history.findLast((event) => event.type === 'card_requested' && event.playerId === state.holderId)?.requestedRanks ?? [];
+      const feint = this.personality === 'bluffer' && this.random() < 0.12;
+      const weight = ({ rank, matching }) => feint ? 4 - matching : (9 ** matching) * (likely.includes(rank) ? 1.5 : 1);
+      const primary = weightedPick(available, weight, this.random);
+      requestedRanks = [primary.rank];
+      const alternatives = available.filter((option) => option !== primary && (option.matching > 0 || likely.includes(option.rank)));
+      if (!feint && primary.matching > 0 && alternatives.length && this.random() < 0.20) {
+        requestedRanks.push(weightedPick(alternatives, weight, this.random).rank);
+      }
+    }
+    return { event: C2S.REQUEST_CARD, payload: { requestedRanks } };
   }
 
   _offer(state, history) {
     // Only the giver's view contains the cards already on the table.
     const owned = [...state.hand, ...state.offers.map((offer) => offer.card).filter(Boolean)];
-    const matching = countRank(owned, state.requestedRank);
+    const requested = (card) => state.requestedRanks.includes(card.rank);
+    const hasRequested = owned.some(requested);
     const joker = owned.find(isJoker);
     const freshJoker = joker && state.lastTransfer?.cardId === joker.id;
     const previousRequest = history.findLast((event) => event.type === 'card_requested' && event.playerId === state.activeId && event.turn < state.turn);
-    const oddRequest = matching >= 3;
     const winningPass = state.hand.find((card) => findWinningRank(owned.filter((other) => other.id !== card.id)));
     const card = winningPass ?? weightedPick(state.hand, (candidate) => {
       // An automatic handoff just sends the Joker around the same clockwise ring.
       if (isJoker(candidate)) return (freshJoker ? 4 : 9) + 4 * state.offers.length;
-      const base = !joker && candidate.rank === state.requestedRank && !oddRequest
-        ? this.traits.feed + (previousRequest?.rank === candidate.rank ? 3 : 0)
+      const copies = countRank(owned, candidate.rank);
+      const base = !joker && requested(candidate) && copies < 3
+        ? this.traits.feed + (previousRequest?.requestedRanks.includes(candidate.rank) ? 3 : 0)
         : 5;
-      return base / (5 ** (countRank(owned, candidate.rank) - 1));
+      return base / (5 ** (copies - 1));
     }, this.random);
     const payload = { cardId: card.id };
     if (state.offers.length + 1 === state.maxOffers) return { event: C2S.OFFER_CARD, payload };
 
     // Prefer a plausible alternative. A Bluffer occasionally calls Joker with any card.
-    const claimChance = matching === 0 ? 0.38 : this.traits.bluff * (card.rank === state.requestedRank ? 0.1 : 1);
+    const claimChance = hasRequested ? this.traits.bluff * (requested(card) ? 0.1 : 1) : 0.38;
     if (this.random() < claimChance) {
       if (this.personality === 'bluffer' && this.random() < 0.22) payload.substituteRank = JOKER;
-      else if (card.rank !== state.requestedRank && (matching === 0 || this.random() >= 0.25)) payload.substituteRank = card.rank;
+      else if (!requested(card) && (!hasRequested || this.random() >= 0.25)) payload.substituteRank = card.rank;
       else {
-        const choices = [...state.ranks.filter((rank) => rank !== state.requestedRank), JOKER];
+        const choices = [...state.ranks.filter((rank) => !state.requestedRanks.includes(rank)), JOKER];
         payload.substituteRank = choices[Math.floor(this.random() * choices.length)];
       }
     }
@@ -122,7 +134,9 @@ class BotPlayer {
     if (review?.giverId === state.holderId) this.knownLieCounts.set(state.holderId, review.lieCount);
     const knownLies = Math.min(3, this.knownLieCounts.get(state.holderId) ?? 0);
     const holdsJoker = state.hand.some(isJoker);
-    const nearSet = countRank(state.hand, state.requestedRank) >= 3;
+    const requestedCounts = state.requestedRanks.map((rank) => countRank(state.hand, rank));
+    const nearSet = requestedCounts.some((count) => count === 3);
+    const broadClaim = requestedCounts.filter((count) => count < 4).length === 2;
     const pastOffers = history.filter((e) => e.type === 'card_offered' && e.playerId === state.holderId && e.turn < state.turn).slice(-8);
     const repeatedClaims = pastOffers.filter(substituteOf).length >= 2;
     const substitute = substituteOf(pending);
@@ -145,13 +159,13 @@ class BotPlayer {
         const alternative = substituteOf(candidate);
         if (alternative === JOKER) return holdsJoker || knownLies ? 2 : 1;
         if (alternative) return (nearSet || knownLies ? 2 : 3) + Math.max(0, countRank(state.hand, alternative) - 1) * 2;
-        return candidate === pending ? 5 : 4;
+        return (candidate === pending ? 5 : 4) + (broadClaim ? 1 : 0);
       }, this.random);
       return { event: C2S.PLAYER_DECISION, payload: { accept: true, offerIndex: offer.number - 1 } };
     }
 
     const firstImpression = this.personality === 'strategist' && pastOffers.length === 0 && !suspicious;
-    const rejectChance = holdsJoker || firstImpression ? 0.03 : this.traits.reject + (suspicious ? 0.17 : 0);
+    const rejectChance = holdsJoker || firstImpression ? 0.03 : this.traits.reject + (suspicious ? 0.17 : broadClaim && !substitute ? -0.03 : 0);
     return { event: C2S.PLAYER_DECISION, payload: { accept: this.random() >= rejectChance } };
   }
 }

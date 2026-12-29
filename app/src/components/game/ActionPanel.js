@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn, ZoomIn } from 'react-native-reanimated';
 import CartoonButton from '../common/CartoonButton';
@@ -6,38 +6,69 @@ import { PHASES } from '../../constants/events';
 import { useI18n } from '../../i18n';
 import OfferDecisionButtons from './OfferDecisionButtons';
 import OfferDeclaration from './OfferDeclaration';
+import RequestedRanks from './RequestedRanks';
 import { rich } from '../../i18n/rich';
 import { colors, fonts, gradients } from '../../theme';
 import { noTranslateProps } from '../../utils/webTranslation';
 
-function RankPicker({ ranks, onPick, disabled, compact, substitute = false, selectedRank }) {
+function RankPicker({ ranks, onPick, disabled, compact, substitute = false, selected, maxSelected }) {
   const { t } = useI18n();
   return (
-    <View style={styles.rankRow}>
+    <View style={[styles.rankRow, !substitute && styles.requestRanks]}>
       {ranks.map((r) => {
         const joker = r === 'JOKER';
         const label = joker ? t('hand.joker') : r;
+        const pressedRank = selected.includes(r);
+        const unavailable = disabled || (!pressedRank && selected.length === maxSelected);
         return (
           <Pressable
             key={r}
-            disabled={disabled}
+            disabled={unavailable}
             onPress={() => onPick(r)}
             style={({ pressed }) => [
               styles.rankChip,
               compact && styles.rankChipCompact,
-              selectedRank === r && styles.rankChipSelected,
+              pressedRank && styles.rankChipSelected,
               pressed && styles.rankChipPressed,
-              disabled && { opacity: 0.5 },
+              unavailable && styles.rankUnavailable,
             ]}
             accessibilityRole="button"
             accessibilityLabel={t(substitute ? 'declaration.a11yPick' : 'action.a11yAskRank', { rank: label })}
-            aria-pressed={substitute ? selectedRank === r : undefined}
+            accessibilityState={{ disabled: unavailable }}
+            aria-pressed={pressedRank}
           >
             <Text {...(joker ? {} : noTranslateProps)} style={[styles.rankText, compact && { fontSize: 18 }]}>{label}</Text>
           </Pressable>
         );
       })}
     </View>
+  );
+}
+
+function AskRanks({ ranks, holderName, onRequest, busy, wide, compact }) {
+  const { t, isRTL, textStyle, alignStart } = useI18n();
+  const [selected, setSelected] = useState([]);
+
+  function toggle(rank) {
+    setSelected((current) => {
+      if (current.includes(rank)) return current.filter((value) => value !== rank);
+      return current.length < 2 ? [...current, rank] : current;
+    });
+  }
+
+  return (
+    <>
+      <View testID="action-prompt" style={[styles.askPrompt, wide ? styles.widePrompt : styles.askPromptRow, isRTL && (wide ? styles.rtlPrompt : styles.panelRTL)]}>
+        <Text style={[styles.title, styles.askPromptTitle, compact && styles.titleCompact, wide ? alignStart : textStyle]} numberOfLines={1}>
+          {t('action.askFor', { name: holderName })}
+        </Text>
+        <Text style={[styles.sub, wide ? alignStart : textStyle]}>{t('action.pickRanks')}</Text>
+      </View>
+      <View style={styles.requestControls}>
+        <RankPicker ranks={ranks} onPick={toggle} disabled={busy} compact selected={selected} maxSelected={2} />
+        <CartoonButton title={t('action.ask')} size="compact" disabled={!selected.length} loading={busy} onPress={() => onRequest(selected)} />
+      </View>
+    </>
   );
 }
 
@@ -126,6 +157,7 @@ export default function ActionPanel({
   nameOf,
   selectedCardId,
   busy,
+  requestKey,
   onRequest,
   onOffer,
   onDecide,
@@ -154,10 +186,7 @@ export default function ActionPanel({
 
   if (game.phase === PHASES.REQUEST && isActive) {
     content = (
-      <>
-        <Text testID="action-prompt" style={[styles.title, compact && styles.titleCompact, promptText]}>{t('action.askFor', { name: holderName })}</Text>
-        <RankPicker ranks={game.ranks} onPick={onRequest} disabled={busy} compact={compact || wide} />
-      </>
+      <AskRanks key={requestKey} ranks={game.ranks} holderName={holderName} onRequest={onRequest} busy={busy} compact={compact} wide={wide} />
     );
   } else if (game.phase === PHASES.OFFER && isHolder) {
     const nextNumber = offerNumber + 1;
@@ -172,10 +201,10 @@ export default function ActionPanel({
       <>
         <View testID="action-prompt" style={[styles.prompt, wide && styles.widePrompt, wide && isRTL && styles.rtlPrompt]}>
           <Text style={[styles.title, compact && styles.titleCompact, promptText]}>
-            {rich(t('action.wants'), { name: activeName, rank: <Text {...noTranslateProps} style={styles.hl}>{game.requestedRank}</Text> })}
+            {rich(t('action.wants', { name: activeName }), { ranks: <RequestedRanks ranks={game.requestedRanks} style={styles.hl} /> })}
           </Text>
           {armed && substituteRank ? (
-            <OfferDeclaration declaration={{ requestedRank: game.requestedRank, substituteRank }} style={[styles.sub, styles.claimSub]} />
+            <OfferDeclaration declaration={{ requestedRanks: game.requestedRanks, substituteRank }} style={[styles.sub, styles.claimSub]} />
           ) : (
             <Text style={[styles.sub, final && styles.warn, armed && styles.claimSub, promptText]}>
               {armed ? t('declaration.pick') : final ? t('action.finalOffer') : t('action.offerHint', { n: nextNumber })}
@@ -184,9 +213,9 @@ export default function ActionPanel({
         </View>
         {armed && (
           <RankPicker
-            ranks={[...game.ranks.filter((rank) => rank !== game.requestedRank), 'JOKER']}
+            ranks={[...game.ranks.filter((rank) => !game.requestedRanks.includes(rank)), 'JOKER']}
             substitute
-            selectedRank={substituteRank}
+            selected={substituteRank ? [substituteRank] : []}
             onPick={onPickSubstitute}
             disabled={busy}
             compact
@@ -299,6 +328,12 @@ const styles = StyleSheet.create({
   warn: { color: colors.red },
   hl: { fontFamily: fonts.bold, color: colors.purple },
   rankRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8 },
+  askPrompt: { maxWidth: '100%', alignItems: 'center' },
+  askPromptRow: { flexDirection: 'row', gap: 8 },
+  askPromptTitle: { flexShrink: 1 },
+  requestControls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, maxWidth: '100%' },
+  requestRanks: { flexShrink: 1, gap: 5 },
+  rankUnavailable: { opacity: 0.5 },
   rankChip: {
     minWidth: 48,
     height: 52,

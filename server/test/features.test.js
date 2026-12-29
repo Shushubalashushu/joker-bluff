@@ -28,7 +28,7 @@ function newGame(n = 3, opts = {}) {
 
 /** Drives the game into DECISION for offer #1 with some touch telemetry. */
 function toDecision(g, touches, pressDurationMs) {
-  g.requestCard(g.activeId, g.ranks[0]);
+  g.requestCard(g.activeId, [g.ranks[0]]);
   g.advance(4200); // giver "thinks" for 4.2s
   const hand = g.hands.get(g.holderId);
   const slot = 2;
@@ -45,7 +45,7 @@ function nonWinningOffer(g) {
 /** Plays transactions without ending the match until `pid` is the active player. */
 function cycleTo(g, pid) {
   for (let guard = 0; g.activeId !== pid && guard < 20; guard++) {
-    g.requestCard(g.activeId, g.ranks[0]);
+    g.requestCard(g.activeId, [g.ranks[0]]);
     g.offerCard(g.holderId, nonWinningOffer(g));
     g.decide(g.activeId, true);
   }
@@ -73,14 +73,14 @@ function rigWin(g) {
 function playAutoWin(g, act) {
   const winner = rigWin(g);
   const odd = g.hands.get(winner).find((c) => c.rank !== g.ranks[0]);
-  act(g.activeId, 'request_card', { rank: g.ranks[1] });
+  act(g.activeId, 'request_card', { requestedRanks: [g.ranks[1]] });
   act(winner, 'offer_card', { cardId: odd.id });
   act(g.activeId, 'player_decision', { accept: true });
   return winner;
 }
 
 const engineAct = (g) => (pid, event, p = {}) => {
-  if (event === 'request_card') return g.requestCard(pid, p.rank);
+  if (event === 'request_card') return g.requestCard(pid, p.requestedRanks);
   if (event === 'offer_card') return g.offerCard(pid, p.cardId, p);
   if (event === 'player_decision') return g.decide(pid, p.accept);
   throw new Error(event);
@@ -177,7 +177,7 @@ test('lie deye: both reviews use the same historical count until the exchange co
   }
   const onlyMatchingCard = hand[oddIndex];
 
-  g.requestCard(asker, onlyMatchingCard.rank);
+  g.requestCard(asker, [onlyMatchingCard.rank]);
   g.offerCard(holder, onlyMatchingCard.id, { substituteRank: 'JOKER' });
   g.useLieDeye(asker);
   assert.equal(g.getStateFor(asker).lieDeye.lieCount, 0, 'the first false claim is still under review');
@@ -194,7 +194,7 @@ test('lie deye: both reviews use the same historical count until the exchange co
   cycleTo(g, asker);
   assert.equal(g.holderId, holder);
   const missingRank = g.ranks.find((rank) => !g.hands.get(holder).some((card) => card.rank === rank));
-  g.requestCard(asker, missingRank);
+  g.requestCard(asker, [missingRank]);
   const safeId = nonWinningOffer(g);
   const honest = hand.find((card) => card.id === safeId);
   g.offerCard(holder, honest.id, { substituteRank: honest.rank });
@@ -222,7 +222,7 @@ test('lie deye: keeps the picked slot and touches distinct and hides faces even 
     const jokerIndex = jokerOwner.findIndex((card) => card.rank === 'JOKER');
     [hand[0], jokerOwner[jokerIndex]] = [jokerOwner[jokerIndex], hand[0]];
   }
-  g.requestCard(asker, g.ranks[0]);
+  g.requestCard(asker, [g.ranks[0]]);
   g.shuffleHand(holder, hand.map((card) => card.id).reverse());
   const jokerSlot = hand.findIndex((card) => card.rank === 'JOKER');
   const pickedSlot = hand.findIndex((card) => card.rank !== 'JOKER');
@@ -280,7 +280,7 @@ test('lie deye: max 3 uses per match even with a bigger balance (LIE_DEYE_LIMIT)
   const me = g.activeId;
 
   // Transaction 1: read offer #1 and #2, the 3rd is forced.
-  g.requestCard(me, g.ranks[0]);
+  g.requestCard(me, [g.ranks[0]]);
   g.offerCard(g.holderId, g.hands.get(g.holderId)[0].id, {});
   g.useLieDeye(me);
   g.decide(me, false);
@@ -291,7 +291,7 @@ test('lie deye: max 3 uses per match even with a bigger balance (LIE_DEYE_LIMIT)
 
   // Round the table until I'm asking again.
   cycleTo(g, me);
-  g.requestCard(me, g.ranks[0]);
+  g.requestCard(me, [g.ranks[0]]);
   g.offerCard(g.holderId, g.hands.get(g.holderId)[0].id, {});
   g.useLieDeye(me); // 3rd use
   assert.deepEqual(g.getStateFor(me).lieDeyeWallet, { balance: 2, usedThisGame: 3, maxPerGame: 3, usesLeft: 0 });
@@ -345,7 +345,7 @@ test('shuffle: reorders my hand only, keeps the same cards, works in any phase',
 
 test('shuffle: the giver shuffling while choosing is counted in the Lie Deye report', () => {
   const g = newGame(3);
-  g.requestCard(g.activeId, g.ranks[0]);
+  g.requestCard(g.activeId, [g.ranks[0]]);
   g.shuffleHand(g.holderId);
   g.shuffleHand(g.holderId);
   g.offerCard(g.holderId, g.hands.get(g.holderId)[0].id, {});
@@ -361,7 +361,7 @@ test('shuffle: the giver shuffling while choosing is counted in the Lie Deye rep
 
 test('shuffle: touches keyed by card id land on the card\'s FINAL slot after a mid-decision shuffle', () => {
   const g = newGame(3);
-  g.requestCard(g.activeId, g.ranks[0]);
+  g.requestCard(g.activeId, [g.ranks[0]]);
   const holder = g.holderId;
   const touched = g.hands.get(holder)[0].id;
   const touches = [{ c: touched, u: 0.5, v: 0.5, x: 0.3, y: 0.8, t: 100 }];
@@ -458,7 +458,7 @@ test('request timeout rank stays independent of the actor hand', () => {
   for (const card of hand) card.rank = first;
   g.rng = () => 0.35;
   const events = g.handleTimeout();
-  assert.equal(events.find((event) => event.type === 'card_requested').rank, second);
+  assert.equal(events.find((event) => event.type === 'card_requested').requestedRanks[0], second);
 });
 
 test('unchanged profile updates do not publish snapshots', () => {
@@ -571,7 +571,7 @@ test('room: leaving in the middle of an exchange keeps the cards, phase and rema
     room.startGame(hostId);
     const game = room.game;
     const { holderId, activeId } = game;
-    room.act(activeId, 'request_card', { rank: game.ranks[0] });
+    room.act(activeId, 'request_card', { requestedRanks: [game.ranks[0]] });
     room.act(holderId, 'offer_card', { cardId: nonWinningOffer(game) });
     const { step, deadline } = game;
     const cards = game.getStateFor(holderId).hand;
@@ -716,7 +716,7 @@ test('room economy: unused tokens carry over to the next game (spent ones stay s
   room.startGame(players[0].playerId);
   const g = room.game;
   const me = g.activeId;
-  room.act(me, 'request_card', { rank: g.ranks[0] });
+  room.act(me, 'request_card', { requestedRanks: [g.ranks[0]] });
   room.act(g.holderId, 'offer_card', { cardId: g.hands.get(g.holderId)[0].id });
   room.act(me, 'use_lie_deye');
   assert.equal(room.tokenBank.get(me), 3, 'bank updated immediately');
@@ -773,7 +773,7 @@ test('room: Shuffle Hand ignores the phase deadline and only updates the shuffle
   room.startGame(players[0].playerId);
   const me = players[1].playerId;
   room.game.deadline = Date.now() - 10_000; // the turn clock already ran out
-  assert.throws(() => room.act(room.game.activeId, 'request_card', { rank: room.game.ranks[0] }), { code: 'TOO_LATE' });
+  assert.throws(() => room.act(room.game.activeId, 'request_card', { requestedRanks: [room.game.ranks[0]] }), { code: 'TOO_LATE' });
 
   sent.length = 0;
   room.shuffleHand(me);
@@ -816,7 +816,7 @@ test('timeout: the auto-offer is a RANDOM card from the hand (not the requested 
   const picks = new Set();
   for (const r of [0, 0.21, 0.41, 0.61, 0.81, 0.99]) {
     const g = newGame(4);
-    g.requestCard(g.activeId, g.ranks[0]);
+    g.requestCard(g.activeId, [g.ranks[0]]);
     const hand = g.hands.get(g.holderId).slice();
     g.rng = () => r;
     const events = g.handleTimeout();

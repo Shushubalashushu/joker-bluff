@@ -13,8 +13,10 @@ export function describeEvent(e, nameOf, myId, t = fallbackT) {
   switch (e.type) {
     case 'game_started':
       return t('event.gameStarted', { who: who(e.holderId) });
-    case 'card_requested':
-      return t('event.cardRequested', { who: who(e.playerId), target: who(e.targetId), rank: e.rank });
+    case 'card_requested': {
+      const ranks = e.requestedRanks.map((rank) => `\u2066${rank}\u2069`).join(t('rank.or'));
+      return t('event.cardRequested', { who: who(e.playerId), target: who(e.targetId) }).replace('{ranks}', ranks);
+    }
     case 'card_offered':
       return e.forced ? t('event.cardOfferedForced') : t('event.cardOffered', { n: e.offerNumber });
     case 'offer_rejected':

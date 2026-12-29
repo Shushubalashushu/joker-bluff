@@ -1,7 +1,7 @@
 /**
  * Game board: header, timer, table, action panel, my hand, opponent seats.
  * Placeholders in {braces}. Rich strings (e.g. 'action.wants') keep a raw
- * {rank}/{name} token that the component replaces with a highlighted <Text>.
+ * {ranks} token that the component replaces with highlighted ranks.
  * "Lie Deye" and "VAR" are brand names and stay in Latin letters.
  */
 export default {
@@ -57,9 +57,11 @@ export default {
     'seat.a11yRole': '{name}, {role}',
 
     // ---- action panel
-    'action.askFor': 'Ask {name} for a rank:',
+    'action.askFor': 'Ask {name}',
+    'action.ask': 'Ask',
+    'action.pickRanks': 'Pick 1–2 ranks',
     'action.a11yAskRank': 'Ask for {rank}',
-    'action.wants': '{name} wants a {rank}',
+    'action.wants': '{name} wants {ranks}',
     'action.finalOffer': '⚠️ Final offer! Pick 1 of your 3 cards - they MUST take it.',
     'action.offerHint': 'Offer #{n}: tap a card then Offer, or drag it up ⬆️',
     'action.forceCard': 'Force this card!',
@@ -81,7 +83,7 @@ export default {
     'declaration.toggle': "I don't have it",
     'declaration.pick': 'What are you offering instead?',
     'declaration.a11yPick': 'Declare {rank} instead',
-    'declaration.standard': 'Here is {requested}.',
+    'declaration.standard': 'Here is {article} {requested}.',
     'declaration.substitute': "I don’t have {requested}. Take {substitute} instead.",
 
     // ---- Lie Deye strip
@@ -98,7 +100,8 @@ export default {
     'table.offerN': 'Offer {n}',
     'table.rejected': 'Rejected',
     'table.pending': 'Pending',
-    'table.gotAny': '“Got any {rank}s?”',
+    'rank.or': ' or ',
+    'table.gotAny': 'Got {article} {ranks}?',
     'table.askSelf': '{from} ask {to}',
     'table.askOther': '{from} asks {to}',
     'table.askToYou': '{from} asks {to}',
@@ -107,7 +110,6 @@ export default {
     'table.passToYou': '{from} passes to {to}',
     'table.fromYou': 'you',
     'table.toYou': 'you',
-    'table.counterClockwise': 'Counter-clockwise turn order',
     'table.a11yLieDeye': 'Lie Deye used on this card',
   },
 
@@ -157,9 +159,11 @@ export default {
     'seat.a11yMuted': '{name}, מושתק/ת',
     'seat.a11yRole': '{name}, {role}',
 
-    'action.askFor': 'בקש/י מ{name} ערך:',
+    'action.askFor': 'בקש/י מ{name}',
+    'action.ask': 'בקש/י',
+    'action.pickRanks': 'בחר/י עד 2 ערכים',
     'action.a11yAskRank': 'לבקש {rank}',
-    'action.wants': '{name} רוצה {rank}',
+    'action.wants': '{name} רוצה {ranks}',
     'action.finalOffer': '⚠️ הצעה אחרונה! בחר/י 1 מ-3 הקלפים שלך - חובה לקחת אותו.',
     'action.offerHint': 'הצעה #{n}: הקש/י על קלף ואז "הצע", או גרור/י אותו למעלה ⬆️',
     'action.forceCard': 'כפה את הקלף הזה!',
@@ -180,8 +184,8 @@ export default {
     'declaration.toggle': 'אין לי את הקלף',
     'declaration.pick': 'מה להציע במקום?',
     'declaration.a11yPick': 'להכריז על {rank} במקום',
-    'declaration.standard': 'הנה \u2066{requested}\u2069.',
-    'declaration.substitute': 'אין לי \u2066{requested}\u2069. קחו \u2068{substitute}\u2069 במקום.',
+    'declaration.standard': 'הנה {requested}.',
+    'declaration.substitute': 'אין לי {requested}. קחו \u2068{substitute}\u2069 במקום.',
 
     'ld.title': 'Lie Deye',
     'ld.var': 'VAR',
@@ -195,7 +199,8 @@ export default {
     'table.offerN': 'הצעה {n}',
     'table.rejected': 'נדחה',
     'table.pending': 'ממתין',
-    'table.gotAny': '״יש לך {rank}?״',
+    'rank.or': ' או ',
+    'table.gotAny': 'יש לך {ranks}?',
     'table.askSelf': '{from} מבקש/ת מ־{to}',
     'table.askOther': '{from} מבקש/ת מ־{to}',
     'table.askToYou': '{from} מבקש/ת {to}',
@@ -204,7 +209,6 @@ export default {
     'table.passToYou': '{from} מוסר/ת {to}',
     'table.fromYou': 'ממך',
     'table.toYou': 'לך',
-    'table.counterClockwise': 'סדר התורות נגד כיוון השעון',
     'table.a11yLieDeye': 'נעשה שימוש ב-Lie Deye על הקלף הזה',
   },
 };

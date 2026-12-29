@@ -150,7 +150,7 @@ export function GameProvider({ children }) {
   const startGame = useCallback(() => emitAck(C2S.START_GAME, { lifecycleId }), [lifecycleId]);
   const playAgain = useCallback(() => emitAck(C2S.PLAY_AGAIN, { lifecycleId }), [lifecycleId]);
   const endGame = useCallback(() => emitAck(C2S.END_GAME, { lifecycleId }), [lifecycleId]);
-  const requestCard = useCallback((rank) => emitAck(C2S.REQUEST_CARD, { matchId, step, rank }), [matchId, step]);
+  const requestCard = useCallback((requestedRanks) => emitAck(C2S.REQUEST_CARD, { matchId, step, requestedRanks }), [matchId, step]);
   /**
    * `touches` = my touch trail while choosing (Lie Deye telemetry for the receiver).
    * `substituteRank` is the alternative being declared. `pressDurationMs` is the chosen card's last hold.

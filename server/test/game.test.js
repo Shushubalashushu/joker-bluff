@@ -60,7 +60,7 @@ test('turn flow: accept 1st offer transfers card and rotates roles', () => {
   const g = newGame(4);
   const holder = g.holderId;
   const active = g.activeId;
-  g.requestCard(active, g.ranks[0]);
+  g.requestCard(active, [g.ranks[0]]);
   assert.equal(g.phase, 'OFFER');
   const card = g.hands.get(holder)[0];
   g.offerCard(holder, card.id);
@@ -83,7 +83,7 @@ test('3-offer rule: two rejections leave 3 cards, 3rd chosen card is auto-accept
   const active = g.activeId;
   const original = g.hands.get(holder).map((c) => c.id);
 
-  g.requestCard(active, g.ranks[1]);
+  g.requestCard(active, [g.ranks[1]]);
   g.offerCard(holder, original[0]);
   g.decide(active, false);
   assert.equal(g.phase, 'OFFER');
@@ -113,7 +113,7 @@ test('decision is impossible on the 3rd offer (no DECISION phase)', () => {
   const g = newGame(3, 3);
   const h = g.holderId;
   const a = g.activeId;
-  g.requestCard(a, g.ranks[0]);
+  g.requestCard(a, [g.ranks[0]]);
   g.offerCard(h, g.hands.get(h)[0].id);
   g.decide(a, false);
   g.offerCard(h, g.hands.get(h)[0].id);
@@ -127,10 +127,10 @@ test('guards: wrong player / wrong phase / bad input', () => {
   const h = g.holderId;
   const a = g.activeId;
   const other = g.seats.find((id) => id !== h && id !== a);
-  assert.throws(() => g.requestCard(other, g.ranks[0]), { code: 'NOT_YOUR_TURN' });
-  assert.throws(() => g.requestCard(a, 'JOKER'), { code: 'BAD_RANK' });
+  assert.throws(() => g.requestCard(other, [g.ranks[0]]), { code: 'NOT_YOUR_TURN' });
+  assert.throws(() => g.requestCard(a, ['JOKER']), { code: 'BAD_RANK' });
   assert.throws(() => g.offerCard(h, 'x'), { code: 'WRONG_PHASE' });
-  g.requestCard(a, g.ranks[0]);
+  g.requestCard(a, [g.ranks[0]]);
   assert.throws(() => g.offerCard(a, g.hands.get(a)[0].id), { code: 'NOT_YOUR_TURN' });
   assert.throws(() => g.offerCard(h, g.hands.get(a)[0].id), { code: 'BAD_CARD' });
   g.offerCard(h, g.hands.get(h)[0].id);
@@ -142,7 +142,7 @@ test('redaction: players only see their own hand; table cards are face-down for 
   const h = g.holderId;
   const a = g.activeId;
   const other = g.seats.find((id) => id !== h && id !== a);
-  g.requestCard(a, g.ranks[0]);
+  g.requestCard(a, [g.ranks[0]]);
   g.offerCard(h, g.hands.get(h)[0].id);
 
   const vh = g.getStateFor(h);
@@ -182,7 +182,7 @@ test('auto-win: passing the 5th card away with 4-of-a-kind left wins instantly; 
   const extra = g.hands.get(h).find((c) => c.rank !== R);
   const jokerOwnerBefore = g.seats.find((id) => g.hands.get(id).some((c) => c.rank === 'JOKER'));
 
-  g.requestCard(a, g.ranks[1]);
+  g.requestCard(a, [g.ranks[1]]);
   assert.equal(g.isFinished, false, 'holding 4-of-a-kind with 5 cards is NOT a win');
   g.offerCard(h, extra.id);
   assert.equal(g.isFinished, false, 'not until the card is actually passed');
@@ -207,7 +207,7 @@ test('auto-win: rejected cards come back first - a returned quad card still comp
   const a = g.activeId;
   const quadCard = g.hands.get(h).find((c) => c.rank === R);
   const extra = g.hands.get(h).find((c) => c.rank !== R);
-  g.requestCard(a, R);
+  g.requestCard(a, [R]);
   g.offerCard(h, quadCard.id);
   g.decide(a, false); // quad card rejected -> stays the holder's
   g.offerCard(h, extra.id);
@@ -223,7 +223,7 @@ test('second decision: taking the first card returns the pending second card bef
   const hand = g.hands.get(holder);
   const first = hand.find((c) => c.rank !== rank);
   const second = hand.find((c) => c.rank === rank);
-  g.requestCard(asker, rank);
+  g.requestCard(asker, [rank]);
   g.offerCard(holder, first.id);
   assert.throws(() => g.decide(asker, true, 1), { code: 'BAD_DECISION' });
   g.decide(asker, false);
@@ -252,7 +252,7 @@ test('second decision: taking the second card returns the first without awarding
   const hand = g.hands.get(holder);
   const first = hand.find((c) => c.rank !== rank);
   const second = hand.find((c) => c.rank === rank);
-  g.requestCard(asker, rank);
+  g.requestCard(asker, [rank]);
   g.offerCard(holder, first.id);
   g.decide(asker, false);
   g.offerCard(holder, second.id);
@@ -277,7 +277,7 @@ test('auto-win: a forced third transfer of the Joker wins only after both reject
     [hand[extraIndex], jokerHand[jokerIndex]] = [jokerHand[jokerIndex], hand[extraIndex]];
   }
 
-  g.requestCard(asker, rank);
+  g.requestCard(asker, [rank]);
   for (let i = 0; i < 2; i++) {
     g.offerCard(holder, hand.find((card) => card.rank === rank).id);
     g.decide(asker, false);
@@ -294,7 +294,7 @@ test('auto-win: passing a quad card (keeping the odd card) is not a win; the rec
   const { pid: h, R } = rigHolderQuads(g);
   const a = g.activeId;
   const quadCard = g.hands.get(h).find((c) => c.rank === R);
-  g.requestCard(a, R);
+  g.requestCard(a, [R]);
   g.offerCard(h, quadCard.id);
   g.decide(a, true);
   assert.equal(g.isFinished, false);
@@ -315,8 +315,8 @@ test('substitute and standard declarations are independent, public and face-down
     const asker = g.activeId;
     const hand = g.hands.get(holder);
     const rank = holdsRank ? ownedRank : g.ranks.find((candidate) => !hand.some((card) => card.rank === candidate));
-    g.requestCard(asker, rank);
-    const declaration = { requestedRank: rank, substituteRank: 'JOKER' };
+    g.requestCard(asker, [rank]);
+    const declaration = { requestedRanks: [rank], substituteRank: 'JOKER' };
     const firstCard = hand[0];
     const [offered] = g.offerCard(holder, firstCard.id, { substituteRank: 'JOKER' });
     assert.deepEqual(offered.declaration, declaration);
@@ -328,7 +328,7 @@ test('substitute and standard declarations are independent, public and face-down
     g.decide(asker, false);
 
     g.offerCard(holder, hand[0].id);
-    assert.deepEqual(g.getStateFor(asker).offers.map((offer) => offer.declaration), [declaration, { requestedRank: rank, substituteRank: null }]);
+    assert.deepEqual(g.getStateFor(asker).offers.map((offer) => offer.declaration), [declaration, { requestedRanks: [rank], substituteRank: null }]);
     const [transfer] = g.decide(asker, true, 0);
     assert.deepEqual(transfer.declaration, declaration);
     assert.deepEqual(g.getStateFor(asker).lastTransfer.declaration, declaration);
@@ -344,7 +344,7 @@ test('invalid, out-of-phase and third-offer substitutes leave the game unchanged
   const hand = g.hands.get(holder);
   const missingRank = g.ranks.find((rank) => !hand.some((card) => card.rank === rank));
   assert.throws(() => g.offerCard(holder, hand[0].id, { substituteRank: 'JOKER' }), { code: 'WRONG_PHASE' });
-  g.requestCard(asker, missingRank);
+  g.requestCard(asker, [missingRank]);
   const before = g.getStateFor(holder);
   for (const substituteRank of [missingRank, '7', 'joker', '', null, { rank: 'Q' }, 9]) {
     assert.throws(() => g.offerCard(holder, hand[0].id, { substituteRank }), { code: 'BAD_DECLARATION' });
@@ -389,13 +389,83 @@ test('Lie Deye counts a substitute as honest only when both parts match, includi
     const hand = ['K', 'K', 'Q', 'J', 'JOKER'].map((rank) => cards.splice(cards.findIndex((card) => card.rank === rank), 1)[0]);
     g.hands.set(holderId, hand);
     for (const other of g.seats.filter((id) => id !== holderId)) g.hands.set(other, cards.splice(0, 4));
-    g.requestCard(activeId, requested);
+    g.requestCard(activeId, [requested]);
     g.offerCard(holderId, hand.find((card) => card.rank === actual).id, { substituteRank });
     g.useLieDeye(activeId);
     assert.equal(g.getStateFor(activeId).lieDeye.lieCount, 0, label);
     assert.equal(g.getStateFor(activeId).offers[0].card, null, label);
     g.decide(activeId, true);
     assert.equal(g.liesByPlayer.get(holderId), lies, label);
+  }
+});
+
+test('requests publish one or two distinct deck ranks in the order chosen', () => {
+  for (const requestedRanks of [['Q'], ['Q', 'J']]) {
+    const g = newGame(4);
+    const asker = g.activeId;
+    const before = g.getStateFor(asker);
+    for (const invalid of [undefined, 'Q', [], ['A', 'K', 'Q'], ['Q', 'Q'], ['Q', '10'], ['Q', 'JOKER'], ['Q', 10], Array(1)]) {
+      assert.throws(() => g.requestCard(asker, invalid), { code: 'BAD_RANK' });
+      assert.deepEqual(g.getStateFor(asker), before);
+    }
+    const chosen = [...requestedRanks];
+    const [event] = g.requestCard(asker, chosen);
+    chosen[0] = 'A';
+    assert.deepEqual(event.requestedRanks, requestedRanks);
+    for (const id of g.seats) assert.deepEqual(g.getStateFor(id).requestedRanks, requestedRanks);
+    g.offerCard(g.holderId, g.hands.get(g.holderId)[0].id);
+    g.decide(asker, true);
+    assert.deepEqual(g.getStateFor(asker).requestedRanks, []);
+  }
+});
+
+test('Lie Deye records two-rank standard and substitute claims only after transfer', () => {
+  const cases = [
+    [['K', 'Q'], 'K', undefined, 0],
+    [['K', 'Q'], 'Q', undefined, 0],
+    [['K', 'Q'], 'J', undefined, 1],
+    [['K', 'Q'], 'JOKER', undefined, 1],
+    [['A', '10'], 'Q', 'Q', 0],
+    [['A', 'K'], 'Q', 'Q', 1],
+    [['Q', '10'], 'J', 'J', 1],
+    [['A', '10'], 'J', 'Q', 1],
+    [['A', '10'], 'JOKER', 'JOKER', 0],
+    [['A', '10'], 'Q', 'JOKER', 1],
+  ];
+  for (const [ranks, actual, substituteRank, lies] of cases) {
+    const g = newGame(6);
+    const { holderId, activeId } = g;
+    const { cards } = buildDeck(6);
+    const hand = ['K', 'K', 'Q', 'J', 'JOKER'].map((rank) => cards.splice(cards.findIndex((card) => card.rank === rank), 1)[0]);
+    g.hands.set(holderId, hand);
+    for (const other of g.seats.filter((id) => id !== holderId)) g.hands.set(other, cards.splice(0, 4));
+    g.requestCard(activeId, ranks);
+    const card = hand.find(({ rank }) => rank === actual);
+    for (const invalid of ranks) assert.throws(() => g.offerCard(holderId, card.id, { substituteRank: invalid }), { code: 'BAD_DECLARATION' });
+    const [offer] = g.offerCard(holderId, card.id, { substituteRank });
+    assert.deepEqual(offer.declaration, { requestedRanks: ranks, substituteRank: substituteRank ?? null });
+    g.useLieDeye(activeId);
+    assert.equal(g.getStateFor(activeId).lieDeye.lieCount, 0);
+    assert.equal(g.getStateFor(activeId).offers[0].card, null);
+    g.decide(activeId, false);
+    g.offerCard(holderId, hand[0].id, { auto: true });
+    g.useLieDeye(activeId);
+    assert.equal(g.getStateFor(activeId).lieDeye.lieCount, 0);
+    g.decide(activeId, true, 0);
+
+    // Give the seat another exchange, without any declarations during the circuit.
+    for (let i = 0; i < g.seats.length && g.holderId !== holderId; i++) {
+      const hand = g.hands.get(g.holderId);
+      const safe = hand.find((card) => !findWinningRank(hand.filter((other) => other !== card)));
+      g.requestCard(g.activeId, ['A']);
+      g.offerCard(g.holderId, safe.id, { auto: true });
+      g.decide(g.activeId, true);
+    }
+    assert.equal(g.holderId, holderId);
+    g.requestCard(g.activeId, ranks);
+    g.offerCard(holderId, g.hands.get(holderId)[0].id);
+    g.useLieDeye(g.activeId);
+    assert.equal(g.getStateFor(g.activeId).lieDeye.lieCount, lies, `${ranks.join('/')} · ${actual} · ${substituteRank}`);
   }
 });
 

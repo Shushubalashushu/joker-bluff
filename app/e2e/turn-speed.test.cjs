@@ -100,7 +100,7 @@ function prepareSecondOffer(room) {
     const botAsker = room.botBrains.has(activeId);
     const { hand, ranks, offers } = room.game.getStateFor(actorId);
     if (phase === 'DECISION' && botAsker && offers.length === 2) return;
-    if (phase === 'REQUEST') room.act(actorId, 'request_card', { rank: ranks[0] });
+    if (phase === 'REQUEST') room.act(actorId, 'request_card', { requestedRanks: [ranks[0]] });
     else if (phase === 'OFFER') {
       const owned = [...hand, ...offers.map((offer) => offer.card)];
       const card = hand.find((candidate) => !findWinningRank(owned.filter((other) => other !== candidate)));
@@ -121,7 +121,7 @@ function safeOffer(game) {
 function advanceToHolder(room, holder) {
   for (let i = 0; i < room.players.length && room.game.holderId !== holder; i++) {
     const { activeId, holderId, ranks } = room.game;
-    room.act(activeId, 'request_card', { rank: ranks[0] });
+    room.act(activeId, 'request_card', { requestedRanks: [ranks[0]] });
     room.act(holderId, 'offer_card', { cardId: safeOffer(room.game).id });
     room.act(activeId, 'player_decision', { accept: true });
   }
@@ -270,6 +270,44 @@ async function checkFanIndices(page, count) {
   }, count);
 }
 
+async function requestTwoRanks(page, room, lang, ranks) {
+  const he = lang === 'he';
+  const submit = button(page, he ? 'בקש/י' : 'Ask');
+  const rankButton = (rank) => button(page, he ? `לבקש \u2068${rank}\u2069` : `Ask for ${rank}`);
+  const third = rankButton(room.game.ranks.find((rank) => !ranks.includes(rank)));
+  await submit.waitFor();
+  assert.equal(await submit.isEnabled(), false);
+  await rankButton(ranks[0]).tap();
+  assert.equal(await submit.isEnabled(), true);
+  await rankButton(ranks[1]).tap();
+  assert.equal(await third.isEnabled(), false);
+  await rankButton(ranks[1]).tap();
+  assert.equal(await third.isEnabled(), true);
+  await rankButton(ranks[1]).tap();
+  for (const rank of ranks) assert.equal(await rankButton(rank).getAttribute('aria-pressed'), 'true');
+  assert.equal(room.game.phase, 'REQUEST');
+  await page.waitForFunction(() => {
+    const height = visualViewport.height;
+    const hand = [...document.querySelectorAll('[data-testid="player-hand"] [role="button"]')];
+    const table = document.querySelector('[data-testid="table-viewport"]');
+    return hand.length === 4 && hand.every((card) => card.getBoundingClientRect().bottom <= height) &&
+      table.scrollHeight <= table.clientHeight + 1 && window.scrollY === 0;
+  });
+  await submit.tap();
+  await until(() => room.game.phase === 'OFFER');
+  assert.deepEqual(room.game.requestedRanks, ranks);
+}
+
+async function checkRankBubble(page, lang, ranks) {
+  const he = lang === 'he';
+  const expected = he ? `יש לך ${ranks.join(' או ')}?` : `Got a ${ranks.join(' or ')}?`;
+  const bubble = page.getByTestId('requested-ranks');
+  await bubble.waitFor();
+  assert.equal((await bubble.textContent()).replace(/[\u2066-\u2069]/g, ''), expected);
+  const [first, second] = await bubble.locator('[translate="no"]').evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().left));
+  assert.ok(he ? first > second : first < second);
+}
+
 function arrangePortraits(room, playerId, ranks) {
   const { hands } = room.game;
   const hand = hands.get(playerId);
@@ -310,7 +348,7 @@ async function checkPortraits(scope, ranks) {
 
 async function checkRevealedPortrait(page, opponent, room, rank) {
   const { activeId, holderId, hands } = room.game;
-  room.act(activeId, 'request_card', { rank: 'A' });
+  room.act(activeId, 'request_card', { requestedRanks: ['A'] });
   room.act(holderId, 'offer_card', { cardId: hands.get(holderId).find((card) => card.rank === rank).id });
   await checkPortraits(page.getByTestId('game-table'), [rank]);
   await opponent.getByTestId('game-table').getByText('JB', { exact: true }).waitFor();
@@ -369,7 +407,7 @@ function finishWithFourOfAKind(room) {
       [hand[index], holderHand[swap]] = [holderHand[swap], hand[index]];
     }
   }
-  if (room.game.phase === 'REQUEST') room.act(activeId, 'request_card', { rank: quad });
+  if (room.game.phase === 'REQUEST') room.act(activeId, 'request_card', { requestedRanks: [quad] });
   room.act(holderId, 'offer_card', { cardId: holderHand.find((card) => card.rank !== quad).id });
   room.act(activeId, 'player_decision', { accept: true });
   assert.equal(room.game.result.winningRank, quad);
@@ -697,6 +735,7 @@ test('desktop and mobile players can moderate lobbies, declare substitutes, and 
   advanceToHolder(room, room.hostId);
   const { activeId: guestId, ranks: [requested, alternative] } = room.game;
   await button(guest, `לבקש \u2068${requested}\u2069`).tap();
+  await button(guest, 'בקש/י').tap();
   const englishToggle = host.getByRole('switch', { name: "I don't have it" });
   await englishToggle.click();
   assert.equal(await button(host, `Declare ${requested} instead`).count(), 0);
@@ -723,7 +762,7 @@ test('desktop and mobile players can moderate lobbies, declare substitutes, and 
   await until(() => room.game.holderId === guestId);
   assert.equal(room.game.lastTransfer.declaration, null);
 
-  room.act(room.game.activeId, 'request_card', { rank: requested });
+  room.act(room.game.activeId, 'request_card', { requestedRanks: [requested] });
   await guest.getByRole('switch', { name: 'אין לי את הקלף' }).tap();
   const mobileRank = button(guest, `להכריז על \u2068${alternative}\u2069 במקום`);
   await mobileRank.waitFor();
@@ -741,6 +780,7 @@ test('desktop and mobile players can moderate lobbies, declare substitutes, and 
   room.botBrains.set(botGiver, new BotPlayer('bluffer', () => 0));
   room.botDelay = () => 50;
   await button(host, `Ask for ${requested}`).click();
+  await button(host, 'Ask').click();
   await host.getByText(/Offer 1 · I don’t have .* Take Joker instead/).waitFor();
   assert.ok(events.some((event) => event.playerId === botGiver && event.declaration?.substituteRank === 'JOKER'));
   await button(host, 'Take it').click();
@@ -821,7 +861,7 @@ test('desktop and mobile card artwork fits hands, revealed offers and bilingual 
   await checkPortraits(mobileHand, portraitRanks);
   await checkRevealedPortrait(mobile, desktop, layoutRoom, 'J');
   arrangePortraits(layoutRoom, desktopId, [...portraitRanks, 'A']);
-  layoutRoom.act(layoutRoom.game.activeId, 'request_card', { rank: 'A' });
+  layoutRoom.act(layoutRoom.game.activeId, 'request_card', { requestedRanks: ['A'] });
   await checkDesktopHand(desktop, 5, 104);
   await checkPortraits(desktopHand, portraitRanks);
   await desktop.setViewportSize({ width: 1440, height: 860 });
@@ -862,7 +902,7 @@ test('desktop and mobile card artwork fits hands, revealed offers and bilingual 
   assert.deepEqual(errors, []);
 });
 
-test('counter-clockwise seating, hand stacks and short portrait decisions fit in both languages', { timeout: 90000 }, async (t) => {
+test('two-rank requests and short portrait decisions fit in both languages', { timeout: 90000 }, async (t) => {
   const mobileBrowser = process.env.JOKER_WEBKIT ? await webkit.launch() : browser;
   if (mobileBrowser !== browser) t.after(() => mobileBrowser.close());
   for (const count of [4, 6, 8]) {
@@ -893,10 +933,6 @@ test('counter-clockwise seating, hand stacks and short portrait decisions fit in
 
     const check = async (phase, lang) => {
       const { holderId, activeId, actorId, hands } = room.game;
-      const turnOrder = lang === 'he' ? 'סדר התורות נגד כיוון השעון' : 'Counter-clockwise turn order';
-      await desktop.getByText(turnOrder, { exact: true }).waitFor();
-      await desktop.getByText('↺', { exact: true }).waitFor();
-      assert.equal(await mobile.getByText('↺', { exact: true }).count(), 0);
       return Promise.all([[desktop, room.hostId], [mobile, guestId]].map(async ([page, id]) => {
         const order = room.game.seats;
         const own = order.indexOf(id);
@@ -910,6 +946,7 @@ test('counter-clockwise seating, hand stacks and short portrait decisions fit in
         }, { phase, phrase });
         await page.getByTestId('seat-role-GIVER').getByText(lang === 'he' ? 'נותן' : 'GIVER', { exact: true }).waitFor();
         await page.getByTestId('seat-role-ASKER').getByText(lang === 'he' ? 'מבקש' : 'ASKER', { exact: true }).waitFor();
+        assert.equal(await page.getByTestId('game-table').getByText(/↺|נגד כיוון השעון|Counter-clockwise/).count(), 0);
         if (phase === 'ask' && id === actorId) assert.equal(opponents[0], holderId);
         if (phase === 'ask' && id === holderId) assert.equal(opponents.at(-1), activeId);
         return checkTableRing(page, { opponents, phase, from, to, actor: actorId, cardCount: hands.get(id).length, lang });
@@ -935,8 +972,15 @@ test('counter-clockwise seating, hand stacks and short portrait decisions fit in
     await checkFanIndices(desktop, 5);
 
     const rank = room.game.ranks[0];
-    room.act(guestId, 'request_card', { rank });
+    const requestedRanks = ['Q', 'J'];
+    await requestTwoRanks(mobile, room, 'he', requestedRanks);
     await check('pass', 'he');
+    await checkRankBubble(mobile, 'he', requestedRanks);
+    await desktop.getByTestId('action-prompt').getByText(/רוצה.*Q.*או.*J/).waitFor();
+    const substituteToggle = desktop.getByRole('switch', { name: 'אין לי את הקלף' });
+    await substituteToggle.click();
+    for (const requested of requestedRanks) assert.equal(await button(desktop, `להכריז על \u2068${requested}\u2069 במקום`).count(), 0);
+    await substituteToggle.click();
     room.act(room.hostId, 'offer_card', { cardId: safeOffer(room.game).id, substituteRank: 'JOKER' });
     await button(mobile, 'לוקח/ת!').waitFor();
     await button(mobile, 'דוחה').waitFor();
@@ -963,16 +1007,19 @@ test('counter-clockwise seating, hand stacks and short portrait decisions fit in
     }
     room.act(room.hostId, 'offer_card', { cardId: safeOffer(room.game).id });
     await button(mobile, 'Take 2nd').waitFor();
+    await checkRankBubble(mobile, 'en', requestedRanks);
+    await mobile.getByText('Offer 2 · Here is a Q or J.', { exact: true }).waitFor();
     await check('pass', 'en');
     await switchLanguage('en');
     await button(mobile, 'לקחת שני').waitFor();
+    await mobile.getByText(/הנה.*Q.*או.*J\u2069\./).waitFor();
     await check('pass', 'he');
     room.act(guestId, 'player_decision', { accept: true, offerIndex: 0 });
     await check('ask', 'he');
     await checkDesktopHand(desktop, 4, 104);
     if (count === 4) {
       const observerAsk = room.game.activeId;
-      room.act(observerAsk, 'request_card', { rank });
+      room.act(observerAsk, 'request_card', { requestedRanks: [rank] });
       await check('pass', 'he');
       await switchLanguage('he');
       await check('pass', 'en');
@@ -1000,8 +1047,26 @@ test('counter-clockwise seating, hand stacks and short portrait decisions fit in
           await desktop.getByRole('dialog').waitFor({ state: 'detached' });
           await mobile.getByRole('dialog').waitFor({ state: 'detached' });
           await switchLanguage('he');
+          advanceToHolder(room, room.hostId);
+          await requestTwoRanks(mobile, room, 'en', requestedRanks);
+          await checkRankBubble(mobile, 'en', requestedRanks);
         }
       }
+    } else if (count === 6) {
+      finishWithFourOfAKind(room);
+      await mobile.getByRole('dialog').waitFor();
+      room.startGame(room.hostId, { rematch: true });
+      await Promise.all([desktop, mobile].map((page) => page.getByRole('dialog').waitFor({ state: 'detached' })));
+      await switchLanguage('he');
+      advanceToHolder(room, room.hostId);
+      await requestTwoRanks(mobile, room, 'en', requestedRanks);
+      await checkRankBubble(mobile, 'en', requestedRanks);
+      room.act(room.hostId, 'offer_card', { cardId: safeOffer(room.game).id });
+      await mobile.getByText('Offer 1 · Here is a Q or J.', { exact: true }).waitFor();
+      await check('pass', 'en');
+      room.act(guestId, 'player_decision', { accept: true });
+      finishWithFourOfAKind(room);
+      await mobile.getByRole('dialog').waitFor();
     }
     await Promise.all([desktop.close(), mobile.close()]);
   }

@@ -25,7 +25,7 @@ export default {
     'errors.BAD_CODE': 'Room codes are 5 characters',
     'errors.BAD_DECISION': 'Invalid decision',
     'errors.BAD_TURN_SPEED': 'Choose Fast or Standard turn speed',
-    'errors.BAD_RANK': 'Pick one of the ranks in this game',
+    'errors.BAD_RANK': 'Pick one or two different ranks from this game.',
     'errors.BAD_DECLARATION': 'Choose a different rank or Joker on the first or second offer.',
     'errors.BAD_PAYLOAD': 'The request contained invalid information',
     'errors.NICKNAME_REQUIRED': 'Choose a nickname',
@@ -59,7 +59,7 @@ export default {
 
     // ---- game event toasts ({who} = "You" or a nickname)
     'event.gameStarted': '🃏 Cards dealt! {who} got 5 cards.',
-    'event.cardRequested': '🗣️ {who} asked {target} for {rank}s',
+    'event.cardRequested': '🗣️ {who} asked {target} for {ranks}',
     'event.cardOfferedForced': '⚡ 3rd offer - forced!',
     'event.cardOffered': '🎴 Offer #{n} is on the table',
     'event.offerRejectedNextForced': '✋ Rejected! Next card is FORCED',
@@ -101,7 +101,7 @@ export default {
     'errors.BAD_CODE': 'קוד חדר מורכב מ-5 תווים',
     'errors.BAD_DECISION': 'החלטה לא חוקית',
     'errors.BAD_TURN_SPEED': 'יש לבחור קצב מהיר או רגיל',
-    'errors.BAD_RANK': 'יש לבחור אחד מהערכים במשחק הזה',
+    'errors.BAD_RANK': 'יש לבחור ערך אחד או שני ערכים שונים מהמשחק הזה.',
     'errors.BAD_DECLARATION': 'בהצעה הראשונה או השנייה אפשר להכריז על ערך אחר או על ג׳וקר.',
     'errors.BAD_PAYLOAD': 'הבקשה כללה מידע לא תקין',
     'errors.NICKNAME_REQUIRED': 'יש לבחור כינוי',
@@ -134,7 +134,7 @@ export default {
     'errors.WRONG_PHASE': 'אי אפשר לעשות את זה עכשיו',
 
     'event.gameStarted': '🃏 הקלפים חולקו! {who} קיבל/ה 5 קלפים.',
-    'event.cardRequested': '🗣️ {who} ביקש/ה מ{target} קלף {rank}',
+    'event.cardRequested': '🗣️ {who} ביקש/ה מ{target} קלף {ranks}',
     'event.cardOfferedForced': '⚡ הצעה שלישית - חובה!',
     'event.cardOffered': '🎴 הצעה #{n} על השולחן',
     'event.offerRejectedNextForced': '✋ נדחה! הקלף הבא הוא חובה',

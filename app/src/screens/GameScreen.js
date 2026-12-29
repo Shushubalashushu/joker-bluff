@@ -236,7 +236,7 @@ export default function GameScreen() {
     }
   }, [moveKey]);
 
-  const onRequest = useCallback((rank) => run(() => requestCard(rank)), [run, requestCard]);
+  const onRequest = useCallback((ranks) => run(() => requestCard(ranks)), [run, requestCard]);
   const onDecide = useCallback((accept, offerIndex) => run(() => decide(accept, offerIndex)), [run, decide]);
   const onLieDeye = useCallback(() => run(spendLieDeye), [run, spendLieDeye]);
   const onOffer = useCallback(
@@ -367,6 +367,7 @@ export default function GameScreen() {
           nameOf={nameOf}
           selectedCardId={selectedCardId}
           busy={busy}
+          requestKey={moveKey}
           onRequest={onRequest}
           onOffer={onOffer}
           choosingSubstitute={choosingSubstitute}

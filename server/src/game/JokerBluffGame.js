@@ -71,14 +71,14 @@ class JokerBluffGame {
     this.holderId = null;
     this.activeId = null;
     this.phase = null;
-    this.requestedRank = null;
+    this.requestedRanks = [];
     this.exchangePriorLieCount = 0;
     this.exchangeLies = 0;
     /**
      * Face-down cards on the table, plus the giver telemetry captured when each was offered.
      * @type {{card: object, status: 'pending'|'rejected'|'accepted', decisionMs: number, phaseLimitMs: number,
      *         handSize: number, offeredSlot: number, touches: object[], shuffles: number, auto: boolean,
-     *         pressDurationMs: number|null, declaration: {requestedRank: string, substituteRank: string|null}|null,
+     *         pressDurationMs: number|null, declaration: {requestedRanks: string[], substituteRank: string|null}|null,
      *         lieDeyeUsed: boolean}[]}
      */
     this.offers = [];
@@ -123,18 +123,19 @@ class JokerBluffGame {
 
   // ---------------------------------------------------------------- actions
 
-  /** Event `request_card`: active player names the rank they want from the holder. */
-  requestCard(playerId, rank) {
+  /** Event `request_card`: active player names one or two ranks they want. */
+  requestCard(playerId, requestedRanks) {
     this._assertPhase(PHASES.REQUEST);
     this._assertActor(playerId, this.activeId);
-    if (typeof rank !== 'string' || !this.ranks.includes(rank)) {
-      throw new GameError('BAD_RANK', `Rank must be one of: ${this.ranks.join(', ')}`);
+    if (!Array.isArray(requestedRanks) || requestedRanks.length < 1 || requestedRanks.length > 2 ||
+        new Set(requestedRanks).size !== requestedRanks.length || ![...requestedRanks].every((rank) => this.ranks.includes(rank))) {
+      throw new GameError('BAD_RANK', `Choose one or two different ranks from: ${this.ranks.join(', ')}`);
     }
-    this.requestedRank = rank;
+    this.requestedRanks = Object.freeze([...requestedRanks]);
     this.exchangePriorLieCount = this.liesByPlayer.get(this.holderId);
     this.exchangeLies = 0;
     this._enterPhase(PHASES.OFFER);
-    return [{ type: 'card_requested', playerId, targetId: this.holderId, rank }];
+    return [{ type: 'card_requested', playerId, targetId: this.holderId, requestedRanks: this.requestedRanks }];
   }
 
   /**
@@ -156,15 +157,18 @@ class JokerBluffGame {
     const offerNumber = this.offers.length + 1;
     const forced = offerNumber === MAX_OFFERS;
     const { substituteRank } = opts;
-    if (substituteRank !== undefined && (forced || opts.auto || substituteRank === this.requestedRank ||
+    if (substituteRank !== undefined && (forced || opts.auto || this.requestedRanks.includes(substituteRank) ||
         (substituteRank !== JOKER && !this.ranks.includes(substituteRank)))) {
       throw new GameError('BAD_DECLARATION', 'Choose a different rank in this deck or Joker on the first or second offer');
     }
-    const declaration = forced || opts.auto ? null : Object.freeze({ requestedRank: this.requestedRank, substituteRank: substituteRank ?? null });
+    const declaration = forced || opts.auto ? null : Object.freeze({ requestedRanks: this.requestedRanks, substituteRank: substituteRank ?? null });
     if (declaration) {
-      const cardMatches = hand[idx].rank === (substituteRank ?? this.requestedRank);
+      const offered = hand[idx];
+      const cardMatches = substituteRank === undefined
+        ? !isJoker(offered) && this.requestedRanks.includes(offered.rank)
+        : offered.rank === substituteRank;
       // Rejected offers still belong to the giver until the final transfer.
-      const hidesRequestedRank = substituteRank !== undefined && this._ownedCards(playerId).some((card) => card.rank === this.requestedRank);
+      const hidesRequestedRank = substituteRank !== undefined && this._ownedCards(playerId).some((card) => this.requestedRanks.includes(card.rank));
       if (!cardMatches || hidesRequestedRank) this.exchangeLies += 1;
     }
 
@@ -318,7 +322,7 @@ class JokerBluffGame {
 
     if (this.phase === PHASES.REQUEST) {
       // A public timeout request must not disclose anything about the actor's hand.
-      events.push(...this.requestCard(actorId, this.ranks[Math.floor(this.rng() * this.ranks.length)]));
+      events.push(...this.requestCard(actorId, [this.ranks[Math.floor(this.rng() * this.ranks.length)]]));
     } else if (this.phase === PHASES.OFFER) {
       events.push(...this.offerCard(actorId, this._autoPickOffer(actorId).id, { auto: true }));
     } else if (this.phase === PHASES.DECISION) {
@@ -389,7 +393,7 @@ class JokerBluffGame {
       holderId: this.holderId,
       activeId: this.activeId,
       actorId: this.actorId,
-      requestedRank: this.requestedRank,
+      requestedRanks: this.requestedRanks,
       // Face-down cards on the table: only the holder (their owner) sees the faces.
       offers: this.offers.map((o, i) => ({
         number: i + 1,
@@ -480,7 +484,7 @@ class JokerBluffGame {
       declaration: accepted.declaration,
     };
     this.offers = [];
-    this.requestedRank = null;
+    this.requestedRanks = [];
 
     // Receiver now holds 5 cards -> becomes the new holder; next seat asks them.
     this.holderId = toId;
