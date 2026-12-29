@@ -27,6 +27,7 @@ class SessionStore {
     const session = {
       token: crypto.randomBytes(24).toString('base64url'),
       playerId: `p_${crypto.randomBytes(8).toString('hex')}`,
+      clientId: null,
       nickname: '',
       avatarId: 0,
       socketId: null,

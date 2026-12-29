@@ -63,7 +63,7 @@ function reducer(state, action) {
       return { ...state, game, knownPlayers: rememberPlayers(state.knownPlayers, state.room, game) };
     }
     case 'roomKicked':
-      return { ...state, notice: { type: 'room_kicked' } };
+      return { ...state, notice: { type: 'room_kicked', banned: action.banned } };
     case 'clock':
       return { ...state, clockOffset: action.offset };
     case 'clearNotice':
@@ -123,7 +123,7 @@ export function GameProvider({ children }) {
       if (ownSeat) profileRef.current.setNickname(ownSeat.nickname);
       dispatch({ type: 'room', room, events: pendingEvents.splice(0) });
     });
-    socket.on(S2C.ROOM_KICKED, () => dispatch({ type: 'roomKicked' }));
+    socket.on(S2C.ROOM_KICKED, (notice) => dispatch({ type: 'roomKicked', banned: notice?.banned === true }));
     socket.on(S2C.GAME_STATE, (game) => dispatch({ type: 'game', game }));
     socket.on(S2C.GAME_EVENT, (event) => pendingEvents.push(event));
 
@@ -131,7 +131,10 @@ export function GameProvider({ children }) {
     return () => destroySocket();
   }, [profile.ready]);
 
-  const profilePayload = () => ({ nickname: profileRef.current.nickname, avatarId: profileRef.current.avatarId });
+  const profilePayload = () => {
+    const { nickname, avatarId, clientId } = profileRef.current;
+    return { nickname, avatarId, clientId };
+  };
   const code = state.room?.code;
   const lifecycleId = state.room?.lifecycleId;
   const matchId = state.game?.matchId;

@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
 const { io: connect } = require('socket.io-client');
 const { createGameServer } = require('../src/index');
 const { findWinningRank } = require('../src/game/deck');
@@ -13,18 +14,19 @@ const HOST_EVENTS = new Set(['start_game', 'play_again', 'end_game', 'kick_playe
 /** Small client wrapper that tracks the latest pushed state. */
 function client(url, auth = {}) {
   const socket = connect(url, { transports: ['websocket'], auth, forceNew: true, reconnection: false });
-  const c = { socket, session: null, room: undefined, game: undefined, events: [], kicks: 0 };
+  const c = { socket, clientId: auth.clientId, session: null, room: undefined, game: undefined, events: [], kicks: 0 };
   socket.on('session', (s) => (c.session = s));
   socket.on('room_state', (r) => (c.room = r));
   socket.on('game_state', (g) => (c.game = g));
   socket.on('game_event', (e) => c.events.push(e));
-  socket.on('room_kicked', () => c.kicks++);
+  socket.on('room_kicked', (notice) => { c.kicks++; c.removal = notice; });
   c.emit = (event, payload = {}) => {
     let scope;
     if (MOVE_EVENTS.has(event)) scope = { matchId: c.game?.matchId, step: c.game?.step };
     else if (event === 'shuffle_hand') scope = { matchId: c.game?.matchId };
     else if (HOST_EVENTS.has(event)) scope = { lifecycleId: c.room?.lifecycleId };
     else if (event === 'leave_room') scope = { code: c.room?.code };
+    else if (event === 'create_room' || event === 'join_room') scope = { clientId: c.clientId };
     return socket.timeout(2000).emitWithAck(event, { ...scope, ...payload });
   };
   c.ready = new Promise((resolve, reject) => {
@@ -92,7 +94,7 @@ test('a replacement socket shares the same guest packet budget', () =>
 
 function withWaitingLobby(names, run) {
   return withSocketServer(async ({ server, connectGuest }) => {
-    const seated = await Promise.all(names.map((nickname) => connectGuest({ nickname })));
+    const seated = await Promise.all(names.map((nickname) => connectGuest({ nickname, clientId: randomUUID() })));
     const [host, ...guests] = seated;
     const created = await host.emit('create_room');
     assert.equal(created.ok, true);
@@ -207,7 +209,7 @@ test('40 students on one IP can reconnect, retry room codes and play across five
     assert.ok((await Promise.all(events)).every((event) => event.ok));
   }));
 
-test('the first kick clears the seat and the second kick bans the same guest after reconnecting', { timeout: 10000 }, () =>
+test('a kick strike and ban survive a fresh guest session on the same client', { timeout: 10000 }, () =>
   withWaitingLobby(['Host', 'Bob', 'Cat', 'Dan', 'Eli'], async ({ server, seated, code, connectGuest }) => {
     const [host, bob, cat] = seated;
     const target = { playerId: bob.session.playerId };
@@ -221,6 +223,7 @@ test('the first kick clears the seat and the second kick bans the same guest aft
     await until(() => bob.kicks === 1 && bob.room === null && bob.game === null &&
       seated.filter((guest) => guest !== bob).every((guest) => guest.room?.players.length === 4));
     assert.equal(cat.kicks, 0);
+    assert.deepEqual(bob.removal, { banned: false });
     assert.equal(bob.socket.connected, true);
     assert.equal(server.sessions.getByPlayerId(target.playerId).roomCode, null);
     assert.equal(server.io.sockets.adapter.rooms.get(`room:${code}`).has(bob.socket.id), false);
@@ -228,24 +231,39 @@ test('the first kick clears the seat and the second kick bans the same guest aft
     assert.deepEqual(host.room.bannedPlayers, []);
 
     bob.socket.close();
-    const back = await connectGuest({ token: bob.session.token });
+    const back = await connectGuest({ clientId: bob.clientId, nickname: 'Bob' });
     await until(() => back.room === null && back.game === null);
-    assert.equal(back.session.playerId, target.playerId);
+    assert.notEqual(back.session.playerId, target.playerId);
     assert.equal((await back.emit('join_room', { code })).ok, true);
-    assert.equal((await host.emit('kick_player', target)).ok, true);
+    const returningTarget = { playerId: back.session.playerId };
+    await until(() => host.room.kickCounts?.[returningTarget.playerId] === 1);
+    assert.equal(host.room.kickCounts[returningTarget.playerId], 1);
+    assert.equal(Object.hasOwn(cat.room, 'kickCounts'), false);
+    assert.equal((await host.emit('kick_player', returningTarget)).ok, true);
     await until(() => back.kicks === 1 && back.room === null);
-    assert.deepEqual(host.room.bannedPlayers, [{ id: target.playerId, nickname: 'Bob' }]);
+    assert.deepEqual(back.removal, { banned: true });
+    assert.deepEqual(host.room.bannedPlayers.map(({ id, nickname }) => ({ id, nickname })), [{ id: returningTarget.playerId, nickname: 'Bob' }]);
+    assert.ok(!JSON.stringify(host.room).includes(bob.clientId));
     assert.equal(Object.hasOwn(cat.room, 'bannedPlayers'), false);
     const missing = code === 'ABCDE' ? 'BCDEF' : 'ABCDE';
     const denial = await back.emit('join_room', { code: missing });
     assert.equal(denial.code, 'ROOM_UNAVAILABLE');
-    assert.deepEqual(await back.emit('join_room', { code }), denial);
+    assert.equal((await back.emit('join_room', { code })).code, 'ROOM_BANNED');
+    assert.equal((await back.emit('join_room', { code, clientId: randomUUID() })).code, 'BAD_PAYLOAD');
+    back.socket.close();
+    const room = server.rooms.get(code);
+    const backSession = server.sessions.getByPlayerId(returningTarget.playerId);
+    await until(() => !backSession.socketId);
+    server.sessions.cleanup(backSession.lastSeen + server.sessions.ttlMs);
+    server.rooms.cleanup();
+    const fresh = await connectGuest({ clientId: bob.clientId });
+    assert.equal((await fresh.emit('join_room', { code })).code, 'ROOM_BANNED');
+    assert.equal(room.kickCounts.get(bob.clientId), 2);
 
     assert.equal((await host.emit('start_game')).ok, true);
     await until(() => host.room.status === 'playing' && host.game);
-    assert.equal((await host.emit('kick_player', { playerId: cat.session.playerId })).code, 'IN_PROGRESS');
     assert.equal((await host.emit('ban_player', { playerId: cat.session.playerId })).code, 'IN_PROGRESS');
-    assert.equal((await host.emit('unban_player', target)).code, 'IN_PROGRESS');
+    assert.equal((await host.emit('unban_player', returningTarget)).code, 'IN_PROGRESS');
     assert.equal(host.room.players.length, 4);
   }));
 
@@ -257,13 +275,13 @@ test('direct bans block immediately and the next host can unban a guest with a c
     assert.equal((await host.emit('ban_player', { playerId: host.session.playerId })).code, 'CANNOT_KICK_SELF');
     assert.equal((await host.emit('ban_player', target)).ok, true);
     await until(() => bob.kicks === 1 && bob.room === null);
-    assert.equal((await bob.emit('join_room', { code })).code, 'ROOM_UNAVAILABLE');
+    assert.equal((await bob.emit('join_room', { code })).code, 'ROOM_BANNED');
     assert.equal((await cat.emit('unban_player', target)).code, 'NOT_HOST');
     assert.equal((await host.emit('unban_player', { ...target, lifecycleId: 'old-lobby' })).code, 'STALE_ACTION');
 
     assert.equal((await host.emit('leave_room')).ok, true);
     await until(() => cat.room.hostId === cat.session.playerId);
-    assert.deepEqual(cat.room.bannedPlayers, [{ id: target.playerId, nickname: 'Bob' }]);
+    assert.deepEqual(cat.room.bannedPlayers.map(({ id, nickname }) => ({ id, nickname })), [{ id: target.playerId, nickname: 'Bob' }]);
     assert.equal(Object.hasOwn(dan.room, 'bannedPlayers'), false);
     assert.equal((await cat.emit('unban_player', target)).ok, true);
     assert.deepEqual(cat.room.bannedPlayers, []);
@@ -272,7 +290,7 @@ test('direct bans block immediately and the next host can unban a guest with a c
       assert.equal((await bob.emit('join_room', { code })).ok, true);
       assert.equal((await cat.emit('kick_player', target)).ok, true);
     }
-    assert.equal((await bob.emit('join_room', { code })).code, 'ROOM_UNAVAILABLE');
+    assert.equal((await bob.emit('join_room', { code })).code, 'ROOM_BANNED');
     assert.equal((await cat.emit('unban_player', target)).ok, true);
     assert.equal((await bob.emit('join_room', { code })).ok, true);
     assert.equal((await cat.emit('kick_player', target)).ok, true);
@@ -290,6 +308,88 @@ test('outsiders get the same denial for missing, full and active lobbies', () =>
     assert.equal((await seated[0].emit('start_game')).ok, true);
     assert.deepEqual(await outsider.emit('join_room', { code }), unavailable);
   }));
+
+test('public rooms reject all moderation and bots never accrue strikes', () =>
+  withWaitingLobby(['Host', 'Guest'], async ({ server, seated: [host, guest], code }) => {
+    const room = server.rooms.get(code);
+    const { botId } = await host.emit('add_bot');
+    assert.equal((await host.emit('kick_player', { playerId: botId })).code, 'BAD_PAYLOAD');
+    assert.throws(() => room.recordRemoval(host.session.playerId, botId), { code: 'PLAYER_NOT_FOUND' });
+    assert.equal((await host.emit('remove_bot', { botId })).ok, true);
+    assert.equal(room.kickCounts.size, 0);
+    assert.equal(room.bannedPlayers.size, 0);
+
+    room.roomType = 'public';
+    room.broadcast();
+    await until(() => host.room?.roomType === 'public');
+    assert.equal(Object.hasOwn(host.room, 'kickCounts'), false);
+    assert.equal(Object.hasOwn(host.room, 'bannedPlayers'), false);
+    for (const event of ['kick_player', 'ban_player', 'unban_player']) {
+      assert.equal((await host.emit(event, { playerId: guest.session.playerId })).code, 'PRIVATE_ROOM_ONLY');
+    }
+  }));
+
+for (const phase of ['REQUEST', 'OFFER', 'DECISION']) {
+  test(`kicking the ${phase} actor preserves the seat and lets its bot continue`, () =>
+    withWaitingLobby(['Host', 'Bob', 'Cat', 'Dan'], async ({ server, seated, code }) => {
+      const [host] = seated;
+      const room = server.rooms.get(code);
+      room.botDelay = () => 250;
+      assert.equal((await host.emit('start_game')).ok, true);
+      await until(() => seated.every((client) => client.game?.phase === 'REQUEST'));
+      const game = room.game;
+      const requestedRanks = ['Q', 'J'];
+      const safeCard = () => {
+        const hand = game.hands.get(game.holderId);
+        return hand.find((card) => !findWinningRank(hand.filter((other) => other !== card)));
+      };
+      const targetOf = () => phase === 'OFFER' ? game.holderId : game.activeId;
+      if (targetOf() === host.session.playerId) {
+        room.act(game.activeId, 'request_card', { requestedRanks });
+        room.act(game.holderId, 'offer_card', { cardId: safeCard().id });
+        room.act(game.activeId, 'player_decision', { accept: true });
+      }
+      if (phase !== 'REQUEST') room.act(game.activeId, 'request_card', { requestedRanks });
+      if (phase === 'DECISION') {
+        room.act(game.holderId, 'offer_card', { cardId: safeCard().id, substituteRank: 'JOKER' });
+        room.act(game.activeId, 'use_lie_deye');
+      }
+      const id = game.actorId;
+      const victim = seated.find((client) => client.session.playerId === id);
+      assert.notEqual(victim, host);
+      assert.equal(game.phase, phase);
+      const { step, deadline } = game;
+      const hand = game.hands.get(id).slice();
+      const seats = [...game.seats];
+      const tokens = game.tokens.get(id);
+      const wallet = game.getStateFor(id).lieDeyeWallet;
+      const offerIds = game.offers.map(({ card }) => card.id);
+
+      assert.equal((await victim.emit('kick_player', { playerId: host.session.playerId })).code, 'NOT_HOST');
+      assert.equal((await host.emit('kick_player', { playerId: id })).ok, true);
+      assert.equal(room.game, game);
+      assert.deepEqual(game.seats, seats);
+      assert.deepEqual(game.hands.get(id), hand);
+      assert.deepEqual(game.offers.map(({ card }) => card.id), offerIds);
+      assert.deepEqual(game.getStateFor(id).lieDeyeWallet, wallet);
+      assert.equal(game.tokens.get(id), tokens);
+      assert.equal(game.actorId, id);
+      assert.equal(game.deadline, deadline);
+      assert.equal(room.botJob.step, step);
+      await until(() => victim.removal && victim.game === null && victim.room === null);
+      assert.deepEqual(victim.removal, { banned: false });
+      assert.equal((await victim.emit('join_room', { code })).code, 'ROOM_UNAVAILABLE');
+      assert.equal((await victim.emit('shuffle_hand')).code, 'NO_ROOM');
+      await until(() => game.step > step && host.room.players.some((p) => p.id === id && p.isBot));
+      assert.ok(!host.events.some((e) => e.type === 'timeout' || e.type === 'game_aborted'));
+      assert.ok(host.events.some((e) => e.type === 'seat_taken_over' && e.playerId === id));
+      assert.equal(room.kickCounts.get(victim.clientId), 1);
+      assert.equal((await host.emit('end_game')).ok, true);
+      assert.equal(room.players.some((p) => p.id === id), false);
+      assert.equal((await victim.emit('join_room', { code })).ok, true);
+      await until(() => host.room.kickCounts[id] === 1);
+    }));
+}
 
 test('a guest reconnecting after a bot takeover cannot recover the old private hand', () =>
   withWaitingLobby(['Host', 'Bob', 'Cat', 'Dan'], async ({ server, seated: [host, guest], code, connectGuest }) => {

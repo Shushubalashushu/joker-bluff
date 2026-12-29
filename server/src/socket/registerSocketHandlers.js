@@ -16,7 +16,22 @@ const GAME_ACTIONS = [C2S.REQUEST_CARD, C2S.OFFER_CARD, C2S.PLAYER_DECISION, C2S
 const CARD_ID = /^c_[0-9a-f]{12}$/;
 const PLAYER_ID = /^p_[0-9a-f]{16}$/;
 const SESSION_TOKEN = /^[A-Za-z0-9_-]{32}$/;
+const CLIENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const isObject = (value) => value !== null && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype;
+
+function bindClientId(session, supplied) {
+  if (supplied !== undefined) {
+    if (typeof supplied !== 'string' || !CLIENT_ID.test(supplied)) {
+      throw new GameError('BAD_PAYLOAD', 'Invalid client identity');
+    }
+    const clientId = supplied.toLowerCase();
+    if (session.clientId && session.clientId !== clientId) throw new GameError('BAD_PAYLOAD', 'Guest identity does not match');
+    session.clientId = clientId;
+  } else if (!session.clientId) {
+    // Legacy clients keep their existing session-scoped identity.
+    session.clientId = session.token;
+  }
+}
 
 function readProfile(payload, { auth = false, requireNickname = false } = {}) {
   const profile = {};
@@ -118,6 +133,10 @@ function registerSocketHandlers(io, { sessions, rooms, addressOf, maxOpenForNewG
       socket.emit(S2C.ROOM_STATE, null);
       socket.emit(S2C.GAME_STATE, null);
     }
+    if (session.removalNotice) {
+      socket.emit(S2C.ROOM_KICKED, session.removalNotice);
+      delete session.removalNotice;
+    }
 
     // Charge the guest's budget even after its transport is replaced.
     socket.use((packet, next) => {
@@ -170,6 +189,7 @@ function registerSocketHandlers(io, { sessions, rooms, addressOf, maxOpenForNewG
     });
 
     on(C2S.CREATE_ROOM, (p) => {
+      bindClientId(session, p.clientId);
       const room = rooms.createRoom(session, readProfile(p));
       return { code: room.code };
     });
@@ -180,6 +200,7 @@ function registerSocketHandlers(io, { sessions, rooms, addressOf, maxOpenForNewG
       }
       const code = sanitizeRoomCode(p.code);
       if (!code) throw new GameError('BAD_CODE', 'Enter a valid 5-character room code');
+      bindClientId(session, p.clientId);
       rooms.joinRoom(session, code, readProfile(p));
       return { code };
     });

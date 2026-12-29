@@ -622,18 +622,18 @@ test('desktop and mobile players can moderate lobbies, declare substitutes, and 
   for (let strike = 1; strike <= 2; strike++) {
     await button(host, 'Manage Guest Tester').click();
     await host.getByRole('heading', { name: 'Manage Guest Tester' }).waitFor();
-    await button(host, 'Kick').click();
+    await button(host, strike === 1 ? 'Kick' : 'Kick & Ban').click();
     await tryRejoiningInHebrew(guest, room.code);
     if (strike === 1) {
       await guest.getByText(/רגיל.*2 דקות/).waitFor();
-      assert.equal(await host.getByRole('heading', { name: 'Banned players' }).count(), 0);
+      assert.equal(await host.getByRole('heading', { name: 'Banned Players' }).count(), 0);
     }
   }
-  const joinDenied = guest.getByText(/לא ניתן להצטרף ללובי הזה/);
+  const joinDenied = guest.getByText('נחסמת מכניסה לחדר זה.');
   await joinDenied.waitFor();
-  await host.getByRole('heading', { name: 'Banned players' }).waitFor();
+  await host.getByRole('heading', { name: 'Banned Players' }).waitFor();
   await button(host, 'Unban Guest Tester').click();
-  await host.getByRole('heading', { name: 'Banned players' }).waitFor({ state: 'detached' });
+  await host.getByRole('heading', { name: 'Banned Players' }).waitFor({ state: 'detached' });
   await button(guest, 'הצטרפות').click();
   await guest.getByText(/רגיל.*2 דקות/).waitFor();
 
@@ -660,7 +660,7 @@ test('desktop and mobile players can moderate lobbies, declare substitutes, and 
   await joinDenied.waitFor();
   await host.getByRole('heading', { name: 'שחקנים חסומים' }).waitFor();
   await button(host, 'החלפת שפה (אנגלית / עברית)').click();
-  await host.getByRole('heading', { name: 'Banned players' }).waitFor();
+  await host.getByRole('heading', { name: 'Banned Players' }).waitFor();
   await host.setViewportSize({ width: 1280, height: 800 });
   await button(host, 'Switch language (English / Hebrew)').click();
   await host.getByRole('heading', { name: 'שחקנים חסומים' }).waitFor();
@@ -817,6 +817,126 @@ test('desktop and mobile players can moderate lobbies, declare substitutes, and 
   await guest.close();
   await until(() => room.game === null && room.isEmpty);
   assert.deepEqual(errors, []);
+});
+
+test('private hosts can kick during play, then unban a returning device in either language', { timeout: 90000 }, async (t) => {
+  const mobileBrowser = process.env.JOKER_WEBKIT ? await webkit.launch() : browser;
+  if (mobileBrowser !== browser) t.after(() => mobileBrowser.close());
+  for (const lang of ['en', 'he']) {
+    const he = lang === 'he';
+    const hostName = `Room Host ${lang}`;
+    const guestName = `Guest ${lang}`;
+    const mobile = { viewport: { width: 390, height: 640 }, isMobile: true, hasTouch: true };
+    const host = await mobileBrowser.newPage(mobile);
+    const guest = await mobileBrowser.newPage(mobile);
+    t.after(() => Promise.all([host.close(), guest.close()]));
+    const errors = [];
+    for (const page of [host, guest]) {
+      page.setDefaultTimeout(6000);
+      page.on('pageerror', (error) => errors.push(error.message));
+      await page.goto(url);
+      await page.getByRole('textbox', { name: 'Nickname' }).fill(page === host ? hostName : guestName);
+      await button(page, 'Private Game').click();
+    }
+    await button(host, 'Create Private Lobby').click();
+    const room = await until(() => [...server.rooms.rooms.values()].find((entry) => entry.nicknameOf(entry.hostId) === hostName));
+    await guest.getByRole('textbox', { name: 'Enter room code' }).fill(room.code);
+    await button(guest, 'Join').click();
+    await guest.getByText('Standard · 2 minutes', { exact: true }).waitFor();
+    const guestId = room.players.find((player) => player.id !== room.hostId).id;
+    if (he) {
+      for (const page of [host, guest]) {
+        await button(page, 'Private Game').waitFor({ state: 'detached' });
+        await button(page, 'Switch language (English / Hebrew)').click();
+      }
+    }
+    for (let i = 0; i < 2; i++) {
+      await button(host, he ? 'הוספת בוט' : 'Add Bot').click();
+      await until(() => room.players.length === i + 3);
+    }
+    room.setupRandom = () => 0.999999;
+    const manage = (name) => he ? `ניהול השחקן \u2068${name}\u2069` : `Manage ${name}`;
+    const waiting = he ? 'לובי פרטי' : 'Private Lobby';
+    const bannedTitle = he ? 'שחקנים חסומים' : 'Banned Players';
+    const joinButton = he ? 'הצטרפות' : 'Join';
+    const openJoin = async () => {
+      await button(guest, he ? 'משחק פרטי' : 'Private Game').click();
+      await guest.getByRole('textbox', { name: he ? 'הזנת קוד חדר' : 'Enter room code' }).fill(room.code);
+      await button(guest, joinButton).click();
+    };
+    const checkVisibleHand = () => host.waitForFunction(() => {
+      const cards = [...document.querySelectorAll('[data-testid="player-hand"] [role="button"]')];
+      return cards.length >= 4 && cards.every((card) => card.getBoundingClientRect().bottom <= visualViewport.height);
+    });
+    const seat = host.getByTestId(`opponent-seat-${guestId}`);
+    for (const strike of [1, 2]) {
+      room.botDelay = () => 20000;
+      await button(host, he ? 'התחלת משחק!' : 'Start Game!').click();
+      await Promise.all([countdown(host).waitFor(), countdown(guest).waitFor()]);
+      const game = room.game;
+      const seats = game.seats;
+      advanceToHolder(room, seats[(seats.indexOf(guestId) + seats.length - 1) % seats.length]);
+      assert.equal(game.activeId, guestId);
+      assert.equal(await button(guest, manage(hostName)).count(), 0);
+      await checkVisibleHand();
+      const original = await seat.evaluate((node) => [node.offsetLeft, node.offsetTop]);
+      const trigger = seat.getByRole('button', { name: manage(guestName), exact: true });
+      await trigger.tap();
+      const dialog = host.getByRole('dialog');
+      await dialog.getByText(he ? /הסרה [12] מתוך 2/ : /Kick [12] of 2/).waitFor();
+      assert.match(await dialog.innerText(), new RegExp(he ? `הסרה ${strike} מתוך 2` : `Kick ${strike} of 2`));
+      await dialog.getByText(he ? /בוט ישחק במקומו/ : /A bot will finish this round/).waitFor();
+      if (strike === 1) {
+        await dialog.getByRole('button', { name: he ? 'ביטול' : 'Cancel', exact: true }).tap();
+        assert.equal(room.players.find(({ id }) => id === guestId).isBot, undefined);
+        await trigger.tap();
+      }
+      const step = room.game.step;
+      room.botDelay = () => 1200;
+      const action = he ? strike === 1 ? 'הוצאה' : 'הוצאה וחסימה' : strike === 1 ? 'Kick' : 'Kick & Ban';
+      await dialog.getByRole('button', { name: action, exact: true }).tap();
+      const notice = strike === 1
+        ? he ? 'הוסרת מהחדר על ידי מנהל החדר. הסרה נוספת תחסום אותך מחדר זה.' : 'You were removed by the room host. One more removal will ban you from this room.'
+        : he ? 'נחסמת מחדר זה על ידי מנהל החדר.' : 'You have been banned from this room by the host.';
+      await guest.getByRole('alert').filter({ hasText: notice }).waitFor();
+      await seat.getByText('🤖', { exact: true }).waitFor();
+      assert.deepEqual(await seat.evaluate((node) => [node.offsetLeft, node.offsetTop]), original);
+      assert.equal(await trigger.count(), 0);
+      await host.getByTestId('status-toast-text').filter({ hasText: he ? /תפס את המקום/ : /took .* seat/ }).waitFor();
+      await until(() => game.step > step);
+      assert.equal(room.game, game);
+      await checkVisibleHand();
+      host.once('dialog', (prompt) => prompt.accept());
+      await button(host, he ? 'סיום המשחק לכולם' : 'End game for everyone').tap();
+      await host.getByText(waiting, { exact: true }).waitFor();
+      assert.equal(room.players.some((player) => player.id === guestId), false);
+      if (strike === 1) {
+        assert.equal(await host.getByRole('heading', { name: bannedTitle }).count(), 0);
+        await openJoin();
+        await guest.getByText(waiting, { exact: true }).waitFor();
+      }
+    }
+
+    const storedClientId = await guest.evaluate(() => {
+      const key = '@jokerbluff/profile';
+      const saved = JSON.parse(localStorage.getItem(key));
+      localStorage.setItem(key, JSON.stringify({ ...saved, token: null }));
+      return saved.clientId;
+    });
+    assert.match(storedClientId, /^[a-f0-9-]{36}$/i);
+    await guest.reload();
+    await openJoin();
+    await guest.getByText(he ? 'נחסמת מכניסה לחדר זה.' : 'You are banned from this room.').waitFor();
+    await host.getByRole('heading', { name: bannedTitle }).waitFor();
+    await button(host, he ? `ביטול חסימה של \u2068${guestName}\u2069` : `Unban ${guestName}`).tap();
+    await host.getByRole('heading', { name: bannedTitle }).waitFor({ state: 'detached' });
+    await button(guest, joinButton).tap();
+    await guest.getByText(waiting, { exact: true }).waitFor();
+    const freshId = room.players.find(({ nickname }) => nickname === guestName).id;
+    assert.notEqual(freshId, guestId);
+    assert.equal(room.kickCounts.has(storedClientId), false);
+    assert.deepEqual(errors, []);
+  }
 });
 
 test('desktop and mobile card artwork fits hands, revealed offers and bilingual results', { timeout: 45000 }, async () => {

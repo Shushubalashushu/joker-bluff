@@ -13,7 +13,7 @@ export function tableLayout(viewportWidth, count) {
   return { wide, ringWidth, seatWidth, flanks, feltWidth };
 }
 
-export default function TableRing({ game, myId, playerOf, nameOf, layout, short, tight, compactPortrait, cardSize, concealed }) {
+export default function TableRing({ game, myId, playerOf, nameOf, layout, short, tight, compactPortrait, cardSize, concealed, onManagePlayer }) {
   const { wide, ringWidth, seatWidth, flanks, feltWidth } = layout;
   // The server stores the pass order (holder → requester). Rotate the request
   // order so the player I ask sits immediately counter-clockwise, to my right.
@@ -43,10 +43,12 @@ export default function TableRing({ game, myId, playerOf, nameOf, layout, short,
       <View testID="opponent-arc" pointerEvents="box-none" style={[styles.seats, { height: tableTop }]}>
         {positions.map(({ seat, left, top }) => {
           const role = finished ? null : seat.isHolder ? 'GIVER' : seat.isActive ? 'ASKER' : null;
+          const player = playerOf(seat.id);
           return (
             <View key={seat.id} testID={`opponent-seat-${seat.id}`} style={[styles.seat, { left, top, width: seatWidth }]}>
               <OpponentSeat
-                player={playerOf(seat.id)}
+                player={player}
+                onManage={onManagePlayer && player && !player.isBot ? () => onManagePlayer(seat.id) : undefined}
                 seat={seat}
                 muted={!finished && !role}
                 acting={!finished && seat.id === game.actorId}

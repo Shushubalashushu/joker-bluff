@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   cancelAnimation,
   useAnimatedStyle,
@@ -15,7 +15,7 @@ import { colors, fonts } from '../../theme';
 
 export const SEAT_COLORS = { ASKER: colors.teal, GIVER: colors.pink };
 
-export default function OpponentSeat({ player, seat, muted, acting, role, size, dense }) {
+export default function OpponentSeat({ player, seat, muted, acting, role, size, dense, onManage }) {
   const { t, lang, textStyle } = useI18n();
   const name = playerName(player, t, lang);
   const seatLabel = player?.isBot ? t('bots.seatA11y', { name }) : name;
@@ -31,10 +31,12 @@ export default function OpponentSeat({ player, seat, muted, acting, role, size, 
   }, [acting, pulse]);
 
   const ringStyle = useAnimatedStyle(() => ({ opacity: 0.65 + pulse.value * 0.35 }));
+  const AvatarFrame = onManage ? Pressable : View;
 
   return (
     <View style={[styles.wrap, muted && styles.muted]} accessibilityLabel={label}>
-      <View style={[styles.avatar, { width: size + 6, height: size + 6 }]}>
+      <AvatarFrame style={[styles.avatar, { width: size + 6, height: size + 6 }]}
+        {...(onManage && { onPress: onManage, hitSlop: 6, accessibilityRole: 'button', accessibilityLabel: t('waiting.managePlayers', { name }) })}>
         {!!role && (
           <Animated.View
             testID={acting ? 'acting-seat-ring' : 'participating-seat-ring'}
@@ -42,13 +44,14 @@ export default function OpponentSeat({ player, seat, muted, acting, role, size, 
           />
         )}
         <Avatar avatarId={player?.avatarId ?? 0} size={size} ring={color ?? colors.night} style={!connected && styles.offline} />
+        {onManage && <View style={styles.manage} pointerEvents="none"><Ionicons name="ellipsis-horizontal" size={10} color={colors.night} /></View>}
         {player?.isBot && <Text style={styles.bot} aria-hidden>🤖</Text>}
         {(!connected || muted) && (
           <View style={styles.status}>
             <Ionicons name={connected ? 'volume-mute' : 'cloud-offline'} size={9} color={colors.white} />
           </View>
         )}
-      </View>
+      </AvatarFrame>
 
       <Text testID="seat-name" style={[styles.name, dense && styles.denseName, textStyle]} numberOfLines={1} ellipsizeMode="tail">
         {name}
@@ -78,6 +81,7 @@ const styles = StyleSheet.create({
   avatar: { alignItems: 'center', justifyContent: 'center' },
   ring: { ...StyleSheet.absoluteFillObject, borderWidth: 2 },
   bot: { position: 'absolute', left: 0, top: 0, fontSize: 10, lineHeight: 12 },
+  manage: { position: 'absolute', right: 0, top: 0, borderRadius: 7, paddingHorizontal: 2, backgroundColor: colors.cream },
   status: { position: 'absolute', right: 0, bottom: 0, backgroundColor: colors.night, borderRadius: 8, padding: 1 },
   offline: { opacity: 0.45 },
   name: { maxWidth: '100%', fontFamily: fonts.bold, fontSize: 13, lineHeight: 15, color: colors.white, textAlign: 'center' },

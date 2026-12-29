@@ -18,6 +18,7 @@ import IsolationOverlay, { DimLayer } from '../components/game/IsolationOverlay'
 import GameToast from '../components/game/GameToast';
 import GameOverModal from '../components/game/GameOverModal';
 import LieDeyeOverlay from '../components/game/LieDeyeOverlay';
+import LobbyActionModal from '../components/lobby/LobbyActionModal';
 import { useGame } from '../context/GameContext';
 import { useAudio, SFX } from '../context/AudioContext';
 import { useI18n } from '../i18n';
@@ -103,6 +104,7 @@ export default function GameScreen() {
     playAgain,
     leaveRoom,
     endGame,
+    kickPlayer,
     spendLieDeye,
     shuffleHand,
     setConcealed,
@@ -116,6 +118,7 @@ export default function GameScreen() {
   const [resetNonce, setResetNonce] = useState(0);
   const [toast, setToast] = useState(null);
   const [lieDeyeOpen, setLieDeyeOpen] = useState(false);
+  const [moderationTarget, setModerationTarget] = useState(null);
   const [substitute, setSubstitute] = useState(null);
   // Optimistic shuffle: local id order shown until the server's game_state catches up.
   const [localOrder, setLocalOrder] = useState(null);
@@ -154,6 +157,7 @@ export default function GameScreen() {
   // Server events -> toast + sfx hooks.
   useEffect(() => {
     const event = events.find((e) => e.type === 'game_over')
+      ?? events.find((e) => e.type === 'seat_taken_over')
       ?? events[events.length - 1];
     if (!event) return;
     setToast({ event, key: `${event.type}-${event.at}` });
@@ -332,6 +336,8 @@ export default function GameScreen() {
   const tight = r.compact || (game.seats.length >= 6 && !r.tall);
   const compactChoice = (isDecision && myRole === 'ASKER' && compactPortrait) || (choosing && tight);
   const showLieDeye = lieDeyeOpen && !!game.lieDeye && game.phase === PHASES.DECISION;
+  const canModerate = isHost && room.roomType === 'private' && !finished;
+  const target = canModerate && moderationTarget?.matchId === matchId ? playersById[moderationTarget.id] : null;
 
   const timerLabel = finished
     ? t('timer.over')
@@ -353,6 +359,7 @@ export default function GameScreen() {
         tight={tight}
         compactPortrait={compactPortrait}
         concealed={concealed}
+        onManagePlayer={canModerate && !showLieDeye ? (id) => setModerationTarget({ id, matchId }) : undefined}
         cardSize={compactChoice ? 'xs' : choosing ? 'sm' : r.tableCard}
       />
     </View>
@@ -545,6 +552,15 @@ export default function GameScreen() {
         onEndGame={endGame}
         onLeave={leaveRoom}
       />
+      {target && !target.isBot && !showLieDeye && (
+        <LobbyActionModal
+          action={{ kind: 'kickInGame', player: target }}
+          kickCount={room.kickCounts?.[target.id] ?? 0}
+          online={connection === 'online'}
+          onClose={() => setModerationTarget(null)}
+          onSubmit={kickPlayer}
+        />
+      )}
     </View>
   );
 }

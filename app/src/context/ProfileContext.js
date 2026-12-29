@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { randomUUID } from 'expo-crypto';
 import { STORAGE_KEYS } from '../config';
 import { AVATARS, randomNickname } from '../constants/avatars';
 
@@ -7,11 +8,11 @@ const ProfileContext = createContext(null);
 
 /**
  * Guest profile persisted on-device: nickname, avatar and the opaque
- * session token issued by the server (used to resume a seat after reconnect).
+ * session token and a private installation ID for room moderation.
  */
 export function ProfileProvider({ children }) {
   const [ready, setReady] = useState(false);
-  const [profile, setProfile] = useState({ nickname: '', avatarId: 0, token: null });
+  const [profile, setProfile] = useState({ nickname: '', avatarId: 0, token: null, clientId: null });
 
   useEffect(() => {
     (async () => {
@@ -22,9 +23,11 @@ export function ProfileProvider({ children }) {
           nickname: typeof saved?.nickname === 'string' ? saved.nickname.slice(0, 128) : randomNickname(),
           avatarId: Number.isInteger(saved?.avatarId) && AVATARS[saved.avatarId] ? saved.avatarId : Math.floor(Math.random() * AVATARS.length),
           token: typeof saved?.token === 'string' && /^[A-Za-z0-9_-]{32}$/.test(saved.token) ? saved.token : null,
+          clientId: typeof saved?.clientId === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(saved.clientId)
+            ? saved.clientId : randomUUID(),
         });
       } catch {
-        setProfile((p) => ({ ...p, nickname: randomNickname() }));
+        setProfile((p) => ({ ...p, nickname: randomNickname(), clientId: randomUUID() }));
       } finally {
         setReady(true);
       }

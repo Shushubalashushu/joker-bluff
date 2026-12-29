@@ -51,7 +51,7 @@ class RoomManager {
     try {
       room.assertCanSeat(session.playerId);
     } catch (err) {
-      if (!(err instanceof GameError)) throw err;
+      if (!(err instanceof GameError) || err.code === 'ROOM_BANNED') throw err;
       throw new GameError('ROOM_UNAVAILABLE', 'Could not join that lobby');
     }
     room.assertCanUpdateProfile(session, profile);
@@ -61,22 +61,24 @@ class RoomManager {
     return room;
   }
 
-  leaveRoom(session) {
+  leaveRoom(session, { removedByHost = false } = {}) {
     const room = session.roomCode ? this.get(session.roomCode) : null;
     session.roomCode = null;
     if (!room) return;
     session.lastSeen = Date.now();
     if (session.socketId) this.transport.leaveChannel(session.socketId, room.code);
-    room.removePlayer(session.playerId);
+    room.removePlayer(session.playerId, undefined, { removedByHost });
     this.transport.toPlayer(session.playerId, S2C.ROOM_STATE, null);
     this.transport.toPlayer(session.playerId, S2C.GAME_STATE, null);
     if (room.isEmpty) this._delete(room);
   }
 
   removeGuest(room, hostId, playerId, options) {
-    room.recordRemoval(hostId, playerId, options);
-    this.leaveRoom(this.sessions.getByPlayerId(playerId));
-    this.transport.toPlayer(playerId, S2C.ROOM_KICKED);
+    const notice = room.recordRemoval(hostId, playerId, options);
+    const session = this.sessions.getByPlayerId(playerId);
+    this.leaveRoom(session, { removedByHost: true });
+    if (session.socketId) this.transport.toPlayer(playerId, S2C.ROOM_KICKED, notice);
+    else session.removalNotice = notice;
   }
 
   /** Re-attaches a reconnecting socket to the room it was seated in. */
@@ -107,7 +109,6 @@ class RoomManager {
         removed++;
       } else {
         room.pruneTokenBank();
-        room.pruneModeration();
       }
     }
     return removed;

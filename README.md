@@ -129,13 +129,15 @@ Bots use the same turn rules, token balances and win conditions as humans. They 
 Client events acknowledge success as `{ ok: true, ...data }` and failure as `{ ok: false, code, error, params? }`. The app uses error codes and parameters to render translated feedback.
 Deploy the app and server together. Host actions use the `lifecycleId` from `room_state`. Gameplay actions use the `matchId` and, for moves, the `step` from `game_state`. An action targeting an earlier lobby, match, or move is rejected as `STALE_ACTION`.
 
+The app persists a private `clientId` in browser or device storage. Room strikes and bans survive guest-session expiry and refresh on that installation. Clearing app data or switching installations creates a new guest identity. Client IDs stay out of room and game snapshots.
+
 | Client → Server | Payload |
 |---|---|
-| `create_room` | `{ nickname, avatarId }` → `{ code }` |
-| `join_room` | `{ code, nickname, avatarId }`. Unavailable lobbies return `ROOM_UNAVAILABLE` to outsiders. |
+| `create_room` | `{ nickname, avatarId, clientId }` → `{ code }` |
+| `join_room` | `{ code, nickname, avatarId, clientId }`. Unavailable lobbies return `ROOM_UNAVAILABLE` to outsiders. A banned client receives `ROOM_BANNED`. |
 | `leave_room` | `{ code }` |
-| `kick_player` | `{ lifecycleId, playerId }` (host only, in the waiting room). A first kick allows rejoining. A second kick bans that guest session from the room. |
-| `ban_player` / `unban_player` | `{ lifecycleId, playerId }` (host only, in the waiting room). Ban removes the guest and blocks rejoining immediately. Unban also clears the kick count. |
+| `kick_player` | `{ lifecycleId, playerId }` (private-room host only, in the lobby or during play). A bot takes the same seat during play. After a first kick the guest can rejoin in the lobby. A second kick bans the client for the life of that room. |
+| `ban_player` / `unban_player` | `{ lifecycleId, playerId }` (private-room host only, in the waiting room). Ban removes the guest and blocks rejoining immediately. Unban uses the public ID shown in the ban list and also clears the kick count. |
 | `add_bot` | `{ lifecycleId }` → `{ botId }` (host only, in the waiting room) |
 | `remove_bot` | `{ lifecycleId, botId }` (host only, in the waiting room) |
 | `set_turn_speed` | `{ lifecycleId, speed: 'fast' \| 'standard' }` (host only, in the waiting room) |
@@ -151,8 +153,8 @@ Deploy the app and server together. Host actions use the `lifecycleId` from `roo
 | Server → Client | Meaning |
 |---|---|
 | `session` | `{ token, playerId }`. The client stores `token` and sends it back in `auth` on reconnect to get its seat back. |
-| `room_state` | Lobby state or `null`. It includes `turnSpeed` and each player's Lie Deye balance. Bot seats include `isBot` and `botName: { en, he }`. Personality assignments stay on the server. Only the waiting-room host receives `bannedPlayers`. |
-| `room_kicked` | Sent to the removed player after their room and game state are cleared. |
+| `room_state` | Lobby state or `null`. It includes `roomType`, `turnSpeed`, and each player's Lie Deye balance. Bot seats include `isBot` and can supply a localized `botName: { en, he }`. Personality assignments stay on the server. The private-room host receives `kickCounts` keyed by public player ID, with `bannedPlayers` in the lobby. |
+| `room_kicked` | `{ banned }`. Sent to the removed player after their room and game state are cleared. |
 | `game_state` | **This player's own redacted view**: their own hand, opponents' card counts and tokens, face-down offers, public player claims, and private Lie Deye telemetry when eligible. |
 | `game_event` | Public events for toasts and animations. A `card_requested` event includes `requestedRanks`. A `card_offered` event includes the public `declaration` (`{ requestedRanks, substituteRank }` or `null`). The selected declaration follows the `card_transferred` event and `lastTransfer`. `seat_taken_over` identifies a departing player whose seat is now a bot. A `game_aborted` event carries a reason (`player_left`, `player_disconnected`, `host_ended`, or `server_error`). |
 

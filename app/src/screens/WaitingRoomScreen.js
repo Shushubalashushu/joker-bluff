@@ -96,7 +96,8 @@ export default function WaitingRoomScreen() {
   const [action, setAction] = useState(null);
 
   const isHost = room.hostId === playerId;
-  const bannedPlayers = isHost ? room.bannedPlayers ?? [] : [];
+  const canModerate = isHost && room.roomType === 'private';
+  const bannedPlayers = canModerate ? room.bannedPlayers ?? [] : [];
   const players = room.players;
   const n = players.length;
   const minPlayers = Math.max(MIN_PLAYERS, room.minPlayers ?? MIN_PLAYERS);
@@ -221,7 +222,7 @@ export default function WaitingRoomScreen() {
                   player={player}
                   isMe={isMe}
                   avatarSize={avatarSize}
-                  onAction={isMe || isHost ? () => setAction({ kind, player }) : undefined}
+                  onAction={isMe || (player.isBot ? isHost : canModerate) ? () => setAction({ kind, player }) : undefined}
                   actionDisabled={!!busy || connection !== 'online'}
                 />
               );
@@ -261,9 +262,10 @@ export default function WaitingRoomScreen() {
           )}
         </View>
       </SafeAreaView>
-      {action && (
+      {action && (action.kind !== 'moderate' || canModerate) && (
         <LobbyActionModal
           action={action}
+          kickCount={room.kickCounts?.[action.player.id] ?? 0}
           online={connection === 'online'}
           onClose={() => setAction(null)}
           onSubmit={action.kind === 'rename' ? renamePlayer : action.kind === 'removeBot' ? removeBot : kickPlayer}

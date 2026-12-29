@@ -45,16 +45,18 @@ class Room {
    * @param {import('../sessions/SessionStore').SessionStore} deps.sessions
    * @param {{toRoom: Function, toPlayer: Function}} deps.transport
    */
-  constructor({ code, sessions, transport, botRandom = Math.random, botDelay, setupRandom = Math.random,
+  constructor({ code, sessions, transport, roomType = 'private', botRandom = Math.random, botDelay, setupRandom = Math.random,
     disconnectGraceMs = config.DISCONNECT_GRACE_MS }) {
     this.code = code;
+    this.roomType = roomType;
     this.lifecycleId = randomUUID();
     this.sessions = sessions;
     this.transport = transport;
     this.hostId = null;
     /** @type {{id: string, nickname: string, avatarId: number, isBot?: boolean, botName?: {en: string, he: string}}[]} lobby order */
     this.players = [];
-    this.moderation = new Map();
+    this.kickCounts = new Map();
+    this.bannedPlayers = new Map();
     this.status = ROOM_STATUS.WAITING;
     this.turnSpeed = config.DEFAULT_TURN_SPEED;
     /** @type {JokerBluffGame|null} */
@@ -132,7 +134,9 @@ class Room {
 
   assertCanSeat(playerId) {
     if (this.hasHumanSeat(playerId)) return;
-    if (this.moderation.get(playerId)?.banned || this.hasPlayer(playerId)) {
+    const clientId = this._clientId(playerId);
+    if (this.bannedPlayers.has(clientId)) throw new GameError('ROOM_BANNED', 'You are banned from this room.');
+    if (this.hasPlayer(playerId) || this.players.some((player) => !player.isBot && this._clientId(player.id) === clientId)) {
       throw new GameError('ROOM_UNAVAILABLE', 'Could not join that lobby');
     }
     this.assertWaiting();
@@ -144,23 +148,36 @@ class Room {
   }
 
   _assertCanModerate(hostId) {
+    if (this.roomType !== 'private') throw new GameError('PRIVATE_ROOM_ONLY', 'Moderation is available in private rooms only');
     if (hostId !== this.hostId) throw new GameError('NOT_HOST', 'Only the host can moderate this lobby');
-    this.assertWaiting();
+  }
+
+  _clientId(playerId) {
+    const session = this.sessions.getByPlayerId(playerId);
+    return session?.clientId ?? session?.token ?? playerId;
   }
 
   recordRemoval(hostId, playerId, { ban = false } = {}) {
     this._assertCanModerate(hostId);
+    if (ban || this.status !== ROOM_STATUS.PLAYING) this.assertWaiting();
     if (playerId === hostId) throw new GameError('CANNOT_KICK_SELF', 'The host cannot remove themself');
     const player = this.players.find((seat) => seat.id === playerId && !seat.isBot);
     if (!player) throw new GameError('PLAYER_NOT_FOUND', 'That player is no longer in the lobby');
-    const kicks = (this.moderation.get(playerId)?.kicks ?? 0) + Number(!ban);
-    this.moderation.set(playerId, { kicks, banned: ban || kicks >= 2, nickname: player.nickname });
+    const clientId = this._clientId(playerId);
+    const kicks = (this.kickCounts.get(clientId) ?? 0) + Number(!ban);
+    if (!ban) this.kickCounts.set(clientId, kicks);
+    const banned = ban || kicks >= 2;
+    if (banned) this.bannedPlayers.set(clientId, { clientId, id: playerId, nickname: player.nickname, avatarId: player.avatarId, bannedAt: Date.now() });
+    return { banned };
   }
 
   unbanPlayer(hostId, playerId) {
     this._assertCanModerate(hostId);
-    if (!this.moderation.get(playerId)?.banned) throw new GameError('PLAYER_NOT_FOUND', 'That player is no longer banned');
-    this.moderation.delete(playerId);
+    this.assertWaiting();
+    const record = [...this.bannedPlayers.values()].find((entry) => entry.id === playerId);
+    if (!record) throw new GameError('PLAYER_NOT_FOUND', 'That player is no longer banned');
+    this.bannedPlayers.delete(record.clientId);
+    this.kickCounts.delete(record.clientId);
     this._sendRoomState(this.hostId, this.publicState());
   }
 
@@ -197,13 +214,14 @@ class Room {
    * @param {string} playerId
    * @param {string} [reason] one of ABORT_REASONS (used when a match is aborted)
    */
-  removePlayer(playerId, reason = ABORT_REASONS.PLAYER_LEFT) {
+  removePlayer(playerId, reason = ABORT_REASONS.PLAYER_LEFT, { removedByHost = false } = {}) {
     const idx = this.players.findIndex((p) => p.id === playerId);
     if (idx === -1) return;
     const leaver = this.players[idx];
     this._clearGrace(playerId);
     if (this.status === ROOM_STATUS.PLAYING && !leaver.isBot && this.players.some((p) => p.id !== playerId && !p.isBot)) {
-      this.players[idx] = { ...this._botSeat(playerId), temporary: true };
+      const bot = removedByHost ? { ...leaver, isBot: true } : this._botSeat(playerId);
+      this.players[idx] = { ...bot, temporary: true };
       const personalities = Object.keys(PERSONALITIES);
       this.botBrains.set(playerId, new BotPlayer(personalities[randomInt(personalities.length)], this.botRandom));
       this._replaceHost(playerId);
@@ -417,21 +435,12 @@ class Room {
     }
   }
 
-  pruneModeration() {
-    let bansChanged = false;
-    for (const [id, record] of this.moderation) {
-      if (this.sessions.getByPlayerId(id)) continue;
-      this.moderation.delete(id);
-      bansChanged ||= record.banned;
-    }
-    if (bansChanged && this.status === ROOM_STATUS.WAITING) this._sendRoomState(this.hostId, this.publicState());
-  }
-
   // ------------------------------------------------------------ broadcasting
 
   publicState() {
     return {
       code: this.code,
+      roomType: this.roomType,
       lifecycleId: this.lifecycleId,
       hostId: this.hostId,
       status: this.status,
@@ -452,12 +461,12 @@ class Room {
   }
 
   _sendRoomState(playerId, state) {
-    if (playerId === this.hostId && state.status === ROOM_STATUS.WAITING) {
-      const bannedPlayers = [];
-      for (const [id, { banned, nickname }] of this.moderation) {
-        if (banned) bannedPlayers.push({ id, nickname });
-      }
-      this.transport.toPlayer(playerId, S2C.ROOM_STATE, { ...state, bannedPlayers });
+    if (playerId === this.hostId && this.roomType === 'private') {
+      const kickCounts = Object.fromEntries(this.players.filter((p) => !p.isBot).map(({ id }) => [id, this.kickCounts.get(this._clientId(id)) ?? 0]));
+      const bannedPlayers = state.status === ROOM_STATUS.WAITING
+        ? [...this.bannedPlayers.values()].map(({ id, nickname, avatarId, bannedAt }) => ({ id, nickname, avatarId, bannedAt }))
+        : undefined;
+      this.transport.toPlayer(playerId, S2C.ROOM_STATE, { ...state, kickCounts, ...(bannedPlayers && { bannedPlayers }) });
     } else {
       this.transport.toPlayer(playerId, S2C.ROOM_STATE, state);
     }

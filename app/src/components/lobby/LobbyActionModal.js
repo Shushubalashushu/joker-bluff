@@ -3,6 +3,7 @@ import { Keyboard, Modal, StyleSheet, Text, TextInput, View } from 'react-native
 import Animated from 'react-native-reanimated';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import CartoonButton from '../common/CartoonButton';
+import Avatar from '../common/Avatar';
 import { NICKNAME_MAX } from '../../config';
 import useKeyboardLift from '../../hooks/useKeyboardLift';
 import { useI18n } from '../../i18n';
@@ -10,7 +11,8 @@ import { colors, fonts, gradients, cartoonShadow } from '../../theme';
 import { viewport } from '../../theme/layout';
 import { playerName } from '../../utils/playerName';
 
-export default function LobbyActionModal({ action, online, onClose, onSubmit, onBan }) {
+export default function LobbyActionModal({ action, kickCount = 0, online, onClose, onSubmit, onBan }) {
+  const { t, lang } = useI18n();
   const [busy, setBusy] = useState(null);
   const cancel = () => {
     if (busy) return;
@@ -19,18 +21,24 @@ export default function LobbyActionModal({ action, online, onClose, onSubmit, on
   };
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={cancel} statusBarTranslucent>
+    <Modal visible transparent animationType="fade" onRequestClose={cancel} statusBarTranslucent
+      accessibilityLabel={action.kind === 'kickInGame' ? t('moderation.confirm', { name: playerName(action.player, t, lang) }) : undefined}>
       <SafeAreaProvider style={viewport}>
-        <ActionSheet action={action} online={online} busy={busy} setBusy={setBusy} onCancel={cancel} onClose={onClose} onSubmit={onSubmit} onBan={onBan} />
+        <ActionSheet action={action} kickCount={kickCount} online={online} busy={busy} setBusy={setBusy} onCancel={cancel} onClose={onClose} onSubmit={onSubmit} onBan={onBan} />
       </SafeAreaProvider>
     </Modal>
   );
 }
 
-function ActionSheet({ action, online, busy, setBusy, onCancel, onClose, onSubmit, onBan }) {
+function ActionSheet({ action, kickCount, online, busy, setBusy, onCancel, onClose, onSubmit, onBan }) {
   const { t, tError, lang, textStyle, alignStart } = useI18n();
   const editing = action.kind === 'rename';
-  const moderating = action.kind === 'moderate';
+  const inGame = action.kind === 'kickInGame';
+  const moderating = inGame || action.kind === 'moderate';
+  const escalates = kickCount > 0;
+  const lobbyModeration = moderating && !inGame;
+  const kickLabel = t(escalates ? 'moderation.kickAndBan' : 'waiting.kick');
+  const primaryLabel = inGame ? kickLabel : t(editing ? 'common.save' : lobbyModeration ? 'waiting.ban' : 'bots.remove');
   const name = playerName(action.player, t, lang);
   const [nickname, setNickname] = useState(action.player.nickname);
   const [error, setError] = useState(null);
@@ -54,7 +62,7 @@ function ActionSheet({ action, online, busy, setBusy, onCancel, onClose, onSubmi
     <SafeAreaView style={styles.backdrop}>
       <Animated.View style={[styles.sheet, liftStyle]} accessibilityViewIsModal>
         <Text style={[styles.title, textStyle]} accessibilityRole="header">
-          {t(editing ? 'waiting.editNickname' : moderating ? 'waiting.managePlayers' : 'bots.remove', { name })}
+          {t(editing ? 'waiting.editNickname' : inGame ? 'moderation.confirm' : moderating ? 'waiting.managePlayers' : 'bots.remove', { name })}
         </Text>
         {editing ? (
           <TextInput
@@ -74,35 +82,41 @@ function ActionSheet({ action, online, busy, setBusy, onCancel, onClose, onSubmi
             accessibilityLabel={t('profile.nickname')}
             style={[styles.input, alignStart]}
           />
+        ) : moderating ? (
+          <>
+            <Avatar avatarId={action.player.avatarId} size={48} style={styles.avatar} />
+            <Text style={[styles.body, escalates && styles.error, textStyle]}>{t(escalates ? 'moderation.secondKick' : 'moderation.firstKick')}</Text>
+            {inGame && <Text style={[styles.body, textStyle]}>{t('moderation.takeover')}</Text>}
+          </>
         ) : (
           <Text style={[styles.body, textStyle]}>
-            {t(moderating ? 'waiting.moderateHelp' : 'bots.removeConfirm', { name })}
+            {t('bots.removeConfirm', { name })}
           </Text>
         )}
         {!!error && <Text style={[styles.error, textStyle]} accessibilityRole="alert">{tError(error)}</Text>}
         <View style={styles.buttons}>
           <CartoonButton
-            title={t(moderating ? 'waiting.kick' : 'common.cancel')}
+            title={lobbyModeration ? kickLabel : t('common.cancel')}
             size="sm"
             gradient={gradients.blue}
             lipColor={colors.darkBlue}
             style={styles.button}
-            disabled={!!busy || (moderating && !canSubmit)}
-            loading={moderating && busy === 'submit'}
-            onPress={moderating ? submit : onCancel}
+            disabled={!!busy || (lobbyModeration && !canSubmit)}
+            loading={lobbyModeration && busy === 'submit'}
+            onPress={lobbyModeration ? submit : onCancel}
           />
           <CartoonButton
-            title={t(editing ? 'common.save' : moderating ? 'waiting.ban' : 'bots.remove')}
+            title={primaryLabel}
             size="sm"
             gradient={editing ? gradients.success : gradients.danger}
             lipColor={editing ? colors.darkGreen : colors.darkRed}
             style={styles.button}
             disabled={!!busy || !canSubmit}
-            loading={busy === (moderating ? 'ban' : 'submit')}
-            onPress={moderating ? () => run('ban', onBan) : submit}
+            loading={busy === (lobbyModeration ? 'ban' : 'submit')}
+            onPress={lobbyModeration ? () => run('ban', onBan) : submit}
           />
         </View>
-        {moderating && (
+        {lobbyModeration && (
           <CartoonButton title={t('common.cancel')} size="sm" disabled={!!busy} onPress={onCancel} />
         )}
       </Animated.View>
@@ -124,6 +138,7 @@ const styles = StyleSheet.create({
     ...cartoonShadow,
   },
   title: { fontFamily: fonts.bold, fontSize: 24, color: colors.purple, textAlign: 'center' },
+  avatar: { alignSelf: 'center' },
   body: { fontFamily: fonts.semibold, fontSize: 16, color: colors.night, textAlign: 'center' },
   input: {
     minHeight: 46,

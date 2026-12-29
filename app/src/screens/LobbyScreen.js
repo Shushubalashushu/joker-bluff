@@ -100,7 +100,7 @@ export default function LobbyScreen() {
 
             {notice?.type === 'room_kicked' && (
               <View style={styles.notice}>
-                <Text style={[styles.noticeText, alignStart]} accessibilityRole="alert">{t('lobby.kicked')}</Text>
+                <Text style={[styles.noticeText, alignStart]} accessibilityRole="alert">{t(notice.banned ? 'lobby.banned' : 'lobby.kicked')}</Text>
                 <Pressable onPress={clearNotice} hitSlop={10} accessibilityRole="button" accessibilityLabel={t('common.dismiss')}>
                   <Ionicons name="close-circle" size={22} color={colors.night} />
                 </Pressable>
